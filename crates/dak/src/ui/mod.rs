@@ -249,7 +249,7 @@ pub enum Message {
 }
 
 #[derive(Debug, Clone, Copy)]
-pub enum Shortcut { Search, Escape }
+pub enum Shortcut { Search, Escape, DeleteWord }
 
 pub struct Reply { pub id: String, pub sender: String, pub name: String, pub text: String }
 
@@ -861,6 +861,14 @@ fn borderless() -> window::settings::PlatformSpecific {
     Default::default()
 }
 
+fn delete_word_shortcut(event: iced::Event, _status: iced::event::Status, _window: iced::window::Id) -> Option<Message> {
+    match event {
+        iced::Event::Keyboard(keyboard::Event::KeyPressed { key, modifiers, .. })
+            if modifiers.jump() && matches!(key.as_ref(), keyboard::Key::Named(keyboard::key::Named::Backspace)) => Some(Message::Key(Shortcut::DeleteWord)),
+        _ => None,
+    }
+}
+
 fn updates() -> impl iced::futures::Stream<Item = Message> {
     iced::stream::channel(64, async |mut out| {
         use iced::futures::SinkExt;
@@ -923,6 +931,11 @@ impl App {
                 },
                 _ => None,
             }),
+            if self.draft.cursor().selection.is_none() {
+                iced::event::listen_with(delete_word_shortcut)
+            } else {
+                Subscription::none()
+            },
             if self.composer.voice.is_some() || self.composer.playback.as_ref().is_some_and(compose::Playback::playing) || self.access.enabled() {
                 let quick = self.composer.playback.as_ref().is_some_and(compose::Playback::playing);
                 iced::time::every(std::time::Duration::from_millis(if quick { 100 } else { 250 })).map(|_| Message::ServiceTick)
@@ -2158,6 +2171,14 @@ impl App {
                 else if self.screen != Screen::Chats { return self.update(panels::back(self.screen)); }
                 else { return self.update(Message::Close); }
             }
+            Message::Key(Shortcut::DeleteWord) => {
+                let cursor = self.draft.cursor();
+                let before = self.draft.text().lines().nth(cursor.position.line).and_then(|line| line.chars().take(cursor.position.column).last());
+                if cursor.selection.is_none() && before.is_some_and(|c| !c.is_whitespace()) {
+                    let _ = self.update(Message::Edit(text_editor::Action::Select(text_editor::Motion::WordLeft)));
+                    return self.update(Message::Edit(text_editor::Action::Edit(text_editor::Edit::Backspace)));
+                }
+            }
             Message::WindowHandle(raw) => {
                 self.windows_call.set_window(raw as isize);
                 self.sync_platform_call();
@@ -3125,6 +3146,36 @@ mod tests {
 
     fn open(app: &mut App) -> Task<Message> {
         app.update(Message::Engine(Update::Link { state: Link::Open, qr: None }))
+    }
+
+    #[test]
+    fn ctrl_backspace_deletes_word_to_cursor() {
+        let (_d, mut app, _) = avatar_app_idle(0);
+        app.draft = text_editor::Content::with_text("hello world");
+        app.draft
+            .perform(text_editor::Action::Move(text_editor::Motion::DocumentEnd));
+        let _ = app.update(Message::Key(Shortcut::DeleteWord));
+        assert_eq!(app.draft.text(), "hello ");
+        app.draft.perform(text_editor::Action::SelectAll);
+        let _ = app.update(Message::Key(Shortcut::DeleteWord));
+        assert_eq!(app.draft.text(), "hello ");
+        // The editor widget processes the key before this handler, so it has
+        // already deleted one character. The handler deletes the rest.
+        app.draft = text_editor::Content::with_text("hello world");
+        app.draft
+            .perform(text_editor::Action::Move(text_editor::Motion::DocumentEnd));
+        let _ = app.update(Message::Edit(text_editor::Action::Edit(text_editor::Edit::Backspace)));
+        let _ = app.update(Message::Key(Shortcut::DeleteWord));
+        assert_eq!(app.draft.text(), "hello ");
+        // A selection deleted by the widget leaves the cursor after a space.
+        // The handler must not delete the word before that space too.
+        app.draft = text_editor::Content::with_text("one two three");
+        app.draft
+            .perform(text_editor::Action::Move(text_editor::Motion::DocumentEnd));
+        app.draft.perform(text_editor::Action::Select(text_editor::Motion::WordLeft));
+        let _ = app.update(Message::Edit(text_editor::Action::Edit(text_editor::Edit::Backspace)));
+        let _ = app.update(Message::Key(Shortcut::DeleteWord));
+        assert_eq!(app.draft.text(), "one two ");
     }
 
     #[test]
