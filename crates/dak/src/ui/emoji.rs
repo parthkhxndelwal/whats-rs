@@ -4,7 +4,18 @@ use super::widgets::{Icon, draw, flat, gap, icon, menu_box, pad, preview, scroll
 use super::{Element, Message};
 use emojis::Group;
 use iced::widget::{Row, button, column, container, row, scrollable, text, text_input};
-use iced::{Border, Center, Fill, border};
+use iced::{Border, Center, Fill, Font, border};
+
+/// The platform color emoji font. Without this fallback picks the first
+/// system font covering each codepoint, which on Linux is often a
+/// monochrome outline font instead of the color one.
+#[cfg(windows)]
+const EMOJI_FONT_NAME: &str = "Segoe UI Emoji";
+#[cfg(target_os = "macos")]
+const EMOJI_FONT_NAME: &str = "Apple Color Emoji";
+#[cfg(not(any(windows, target_os = "macos")))]
+const EMOJI_FONT_NAME: &str = "Noto Color Emoji";
+const EMOJI_FONT: Font = Font::with_name(EMOJI_FONT_NAME);
 
 /// The search field and the list, for focus and scrolling.
 pub const SEARCH: &str = "emoji-search";
@@ -172,7 +183,7 @@ impl Picker {
                 list = list.push(match l {
                     Line::Head(s) => Element::from(container(strong(s, p.ink_muted)).padding(pad(0.0, 0.0, 0.0, 6.0)).center_y(HEAD)),
                     Line::Cells(all) => Row::with_children(all.into_iter().map(|e| {
-                        button(container(text(e).size(25.0).line_height(iced::Pixels(32.0))).center(CELL)).padding(0).on_press(pick(e)).style(flat(None, p.surface_raised, p.ink, 10.0)).into()
+                        button(container(text(e).font(EMOJI_FONT).size(25.0).line_height(iced::Pixels(32.0))).center(CELL)).padding(0).on_press(pick(e)).style(flat(None, p.surface_raised, p.ink, 10.0)).into()
                     })).into(),
                 });
             }
@@ -188,6 +199,16 @@ impl Picker {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn emoji_cells_use_platform_color_emoji_font() {
+        #[cfg(windows)]
+        assert_eq!(EMOJI_FONT_NAME, "Segoe UI Emoji");
+        #[cfg(target_os = "macos")]
+        assert_eq!(EMOJI_FONT_NAME, "Apple Color Emoji");
+        #[cfg(not(any(windows, target_os = "macos")))]
+        assert_eq!(EMOJI_FONT_NAME, "Noto Color Emoji");
+    }
 
     #[test]
     fn typing_a_name_suggests_emoji() {
