@@ -13,6 +13,17 @@ pub const BOLD_ITALIC: Font = Font { style: font::Style::Italic, ..BOLD };
 pub const MONO: Font = Font::with_name("Consolas");
 pub const ITALIC: Font = Font { style: font::Style::Italic, ..Font::with_name("Roboto") };
 
+/// The platform color emoji font. Without it, shaping falls back to the
+/// first system font covering each codepoint, often a monochrome outline
+/// font on Linux instead of the color emoji font.
+#[cfg(windows)]
+pub const EMOJI_FONT_NAME: &str = "Segoe UI Emoji";
+#[cfg(target_os = "macos")]
+pub const EMOJI_FONT_NAME: &str = "Apple Color Emoji";
+#[cfg(not(any(windows, target_os = "macos")))]
+pub const EMOJI_FONT_NAME: &str = "Noto Color Emoji";
+pub const EMOJI_FONT: Font = Font::with_name(EMOJI_FONT_NAME);
+
 macro_rules! icons {
     ($($name:ident)*) => { $(
         #[allow(non_upper_case_globals)]

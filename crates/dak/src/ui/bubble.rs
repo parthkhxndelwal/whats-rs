@@ -921,8 +921,36 @@ pub struct Part<'a> {
     pub mark: Mark,
 }
 
+/// Gives emoji clusters the color emoji font, leaving code and link parts
+/// alone. Only borrowed text is split; owned parts keep their single span.
+fn emoji_parts<'a>(parts: Vec<Part<'a>>) -> Vec<Part<'a>> {
+    let mut out = vec![];
+    for part in parts {
+        let Part { text, tint, link, font, mark } = part;
+        if link.is_some() || mark.code.is_some() {
+            out.push(Part { text, tint, link, font, mark });
+            continue;
+        }
+        match &text {
+            Cow::Borrowed(whole) => {
+                for (chunk, emoji) in super::format::emoji_chunks(whole) {
+                    out.push(Part { text: chunk.into(), tint, link: None, font: if emoji { Some(super::widgets::EMOJI_FONT) } else { font }, mark });
+                }
+            }
+            Cow::Owned(_) => {
+                let chunks: Vec<(String, bool)> = super::format::emoji_chunks(&text).iter().map(|(c, e)| (c.to_string(), *e)).collect();
+                for (chunk, emoji) in chunks {
+                    out.push(Part { text: Cow::Owned(chunk), tint, link: None, font: if emoji { Some(super::widgets::EMOJI_FONT) } else { font }, mark });
+                }
+            }
+        }
+    }
+    out
+}
+
 /// Like `rich_words`, with parts that can be struck out or code.
 pub fn styled<'a>(parts: Vec<Part<'a>>, size: f32, height: f32, color: Color) -> Element<'a> {
+    let parts = emoji_parts(parts);
     let marks = parts.iter().map(|p| p.mark).collect();
     let (spans, links) = parts.into_iter().map(|p| (text::Span::new(p.text).color_maybe(p.tint).underline(p.link.is_some()).font_maybe(p.font), p.link)).unzip();
     Element::new(Words { spans, links, marks, size, height, color })
@@ -937,17 +965,12 @@ pub struct Worded {
 
 /// `parts` are pieces of text, the colour of those that stand out, and where they lead.
 pub fn words<'a>(parts: Vec<(&'a str, Option<Color>, Option<String>)>, size: f32, height: f32, color: Color) -> Element<'a> {
-    let (spans, links) = parts.into_iter().map(|(s, tint, link)| (text::Span::new(s).color_maybe(tint).underline(link.is_some()), link)).unzip();
-    Element::new(Words { spans, links, marks: vec![], size, height, color })
+    styled(parts.into_iter().map(|(s, tint, link)| Part { text: s.into(), tint, link, font: None, mark: Mark::default() }).collect(), size, height, color)
 }
 
 /// Like `words`, with owned text (for resolved mentions) and an optional font per span.
 pub fn rich_words<'a>(parts: Vec<(Cow<'a, str>, Option<Color>, Option<String>, Option<Font>)>, size: f32, height: f32, color: Color) -> Element<'a> {
-    let (spans, links) = parts
-        .into_iter()
-        .map(|(s, tint, link, font)| (text::Span::new(s).color_maybe(tint).underline(link.is_some()).font_maybe(font), link))
-        .unzip();
-    Element::new(Words { spans, links, marks: vec![], size, height, color })
+    styled(parts.into_iter().map(|(s, tint, link, font)| Part { text: s, tint, link, font, mark: Mark::default() }).collect(), size, height, color)
 }
 
 impl Words<'_> {
@@ -1197,6 +1220,17 @@ mod tests {
 
     fn inside(outer: Rectangle, inner: Rectangle) -> bool {
         inner.x >= outer.x && inner.y >= outer.y && inner.x + inner.width <= outer.x + outer.width + 0.5 && inner.y + inner.height <= outer.y + outer.height + 0.5
+    }
+
+    #[test]
+    fn emoji_parts_split_owned_text_too() {
+        let parts = emoji_parts(vec![Part { text: Cow::Owned("hi 😀 bold".into()), tint: None, link: None, font: Some(Font::with_name("Roboto")), mark: Mark::default() }]);
+        assert_eq!(parts.len(), 3);
+        assert_eq!(&*parts[0].text, "hi ");
+        assert_eq!(&*parts[1].text, "😀");
+        assert_eq!(parts[1].font, Some(crate::ui::widgets::EMOJI_FONT));
+        assert_eq!(&*parts[2].text, " bold");
+        assert_eq!(parts[2].font, Some(Font::with_name("Roboto")));
     }
 
     #[test]

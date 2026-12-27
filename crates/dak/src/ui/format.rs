@@ -155,6 +155,40 @@ pub fn plain(text: &str) -> Cow<'_, str> {
     }).collect::<Vec<_>>().join("\n").into()
 }
 
+/// Byte length of the longest emoji sequence at the start of `s`, if any.
+/// Emoji sequences (flags, skin tones, ZWJ chains, keycaps) run to a few
+/// dozen bytes, so the search stays in a small window.
+fn emoji_at(s: &str) -> Option<usize> {
+    let mut best = None;
+    for (i, c) in s.char_indices() {
+        let end = i + c.len_utf8();
+        if end > 32 { break; }
+        if emojis::get(&s[..end]).is_some() { best = Some(end); }
+    }
+    best
+}
+
+/// Splits plain text into alternating runs of text and emoji clusters, so
+/// emoji can carry the color emoji font while the rest keeps its style.
+pub(super) fn emoji_chunks(s: &str) -> Vec<(&str, bool)> {
+    if s.is_ascii() { return vec![(s, false)]; }
+    let mut chunks = vec![];
+    let (mut plain, mut i) = (0, 0);
+    while i < s.len() {
+        if let Some(len) = emoji_at(&s[i..]) {
+            if plain < i { chunks.push((&s[plain..i], false)); }
+            chunks.push((&s[i..i + len], true));
+            i += len;
+            plain = i;
+        } else {
+            i += s[i..].chars().next().unwrap().len_utf8();
+        }
+    }
+    if plain < s.len() { chunks.push((&s[plain..], false)); }
+    if chunks.is_empty() { chunks.push((s, false)); }
+    chunks
+}
+
 fn words<'a>(p: &'static Palette, text: &'a str, mentions: &[Mention], ink: iced::Color) -> Element<'a> {
     let mut parts = vec![];
     for (range, style) in runs(text) {
@@ -173,6 +207,10 @@ fn words<'a>(p: &'static Palette, text: &'a str, mentions: &[Mention], ink: iced
         for (s, kind) in text_segments(&text[range], mentions) {
             if kind == Seg::Mention { font = font.or(Some(MEDIUM)); }
             let link = (kind == Seg::Link).then(|| s.to_string());
+            if kind == Seg::Plain {
+                parts.push(Part { text: s, tint: None, link: None, font, mark });
+                continue;
+            }
             parts.push(Part { text: s, tint: (kind != Seg::Plain).then_some(p.link), link, font, mark });
         }
     }
@@ -214,6 +252,14 @@ mod tests {
     use super::*;
 
     fn looks(text: &str) -> Vec<(&str, u8)> { runs(text).into_iter().map(|(r, s)| (&text[r], s)).collect() }
+
+    #[test]
+    fn emoji_chunks_split_only_emoji_clusters() {
+        assert_eq!(emoji_chunks("hi 😀 there 🤣!"), [("hi ", false), ("😀", true), (" there ", false), ("🤣", true), ("!", false)]);
+        assert_eq!(emoji_chunks("👍🏽x"), [("👍🏽", true), ("x", false)]);
+        assert_eq!(emoji_chunks("plain text"), [("plain text", false)]);
+        assert_eq!(emoji_chunks("😀😀"), [("😀", true), ("😀", true)]);
+    }
 
     #[test]
     fn marks_become_styles() {

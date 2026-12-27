@@ -1365,7 +1365,7 @@ pub(super) fn list(a: &App) -> Element<'_> {
         .width(Fill)
         .height(22.0);
 
-        let quiet = |s: std::borrow::Cow<'a, str>, c| line(s, 14.0, 20.0, REGULAR, c);
+        let quiet = |s: std::borrow::Cow<'a, str>, c| emoji_preview(s, c);
         let mut lead = row![].spacing(4).align_y(Center).width(Fill);
         if presence.typing {
             lead = lead.push(quiet(typing_label.into(), p.accent));
@@ -1954,6 +1954,8 @@ fn thread(a: &App) -> Element<'_> {
             b.push((Piece::Words, bubble::rich_words(parts, 15.0, 20.0, p.ink)));
         } else if captioned && out && m.kind == "text" {
             b.push((Piece::Words, bubble::words(vec![(caption, None, None)], 15.0, 20.0, p.ink)));
+        } else if captioned && super::format::emoji_chunks(caption).iter().any(|(_, emoji)| *emoji) {
+            b.push((Piece::Words, bubble::styled(vec![bubble::Part { text: caption.into(), tint: None, link: None, font: None, mark: bubble::Mark::default() }], 15.0, 20.0, p.ink)));
         } else if captioned {
             b.push((Piece::Text, body(caption, p.ink).wrapping(iced::widget::text::Wrapping::WordOrGlyph).into()));
         }
@@ -1980,7 +1982,7 @@ fn thread(a: &App) -> Element<'_> {
             reactions.push_str(r);
         }
         let cheers = (!reactions.is_empty()).then(|| {
-            button(iced::widget::text(reactions).size(15.0).line_height(iced::Pixels(20.0)).color(p.ink))
+            button(iced::widget::text(reactions).font(super::widgets::EMOJI_FONT).size(15.0).line_height(iced::Pixels(20.0)).color(p.ink))
                 .padding(pad(3.0, 7.0, 3.0, 7.0))
                 .style(move |t, st| button::Style { border: iced::Border { color: if p.dark { p.ground } else { p.line }, width: 1.0, radius: 13.0.into() }, ..flat(Some(p.bubble_in), p.surface_raised, p.ink, 13.0)(t, st) })
                 .on_press(M::Menu(Some(Menu::Reactions(m.id.clone()))))
@@ -2273,6 +2275,16 @@ fn thread(a: &App) -> Element<'_> {
         .into()
 }
 
+/// One-line text that may contain emoji: rich spans when it does, the plain
+/// preview widget otherwise.
+fn emoji_preview<'a>(text: Cow<'a, str>, ink: iced::Color) -> Element<'a> {
+    if super::format::emoji_chunks(&text).iter().any(|(_, emoji)| *emoji) {
+        bubble::styled(vec![bubble::Part { text, tint: None, link: None, font: Some(REGULAR), mark: bubble::Mark::default() }], 14.0, 20.0, ink)
+    } else {
+        preview(text, ink).into()
+    }
+}
+
 /// A quoted message: a coloured bar, who wrote it, and the start of it.
 fn quoted<'a>(tint: iced::Color, who: &'a str, text: &'a str, ink: iced::Color, ground: iced::Color, width: iced::Length) -> Element<'a> {
     const MOST: usize = 140;
@@ -2280,7 +2292,12 @@ fn quoted<'a>(tint: iced::Color, who: &'a str, text: &'a str, ink: iced::Color, 
     if let Some((end, _)) = short.char_indices().nth(MOST) {
         short = format!("{}…", short[..end].trim_end()).into();
     }
-    let words = column![strong(who, tint), preview(short, ink).wrapping(iced::widget::text::Wrapping::WordOrGlyph)].spacing(1).padding(pad(6.0, 10.0, 6.0, 8.0));
+    let shown: Element<'a> = if super::format::emoji_chunks(&short).iter().any(|(_, emoji)| *emoji) {
+        bubble::styled(vec![bubble::Part { text: short, tint: None, link: None, font: Some(REGULAR), mark: bubble::Mark::default() }], 14.0, 20.0, ink)
+    } else {
+        preview(short, ink).wrapping(iced::widget::text::Wrapping::WordOrGlyph).into()
+    };
+    let words = column![strong(who, tint), shown].spacing(1).padding(pad(6.0, 10.0, 6.0, 8.0));
     // The bar is a coloured box showing from under the left end, so it follows the corners.
     let inner = container(words).width(width).style(move |_| container::Style { background: Some(ground.into()), border: iced::Border { radius: iced::border::right(8.0), ..iced::Border::default() }, ..container::Style::default() });
     let bar = container(iced::widget::Space::new().width(8.0).height(Fill)).style(move |_| container::Style { background: Some(tint.into()), border: iced::Border { radius: iced::border::left(8.0), ..iced::Border::default() }, ..container::Style::default() });
