@@ -1365,7 +1365,7 @@ pub(super) fn list(a: &App) -> Element<'_> {
         .width(Fill)
         .height(22.0);
 
-        let quiet = |s: std::borrow::Cow<'a, str>, c| emoji_preview(s, c);
+        let quiet = |s: std::borrow::Cow<'a, str>, c| line(s, 14.0, 20.0, REGULAR, c);
         let mut lead = row![].spacing(4).align_y(Center).width(Fill);
         if presence.typing {
             lead = lead.push(quiet(typing_label.into(), p.accent));
@@ -2273,16 +2273,6 @@ fn thread(a: &App) -> Element<'_> {
         .width(Fill)
         .height(Fill)
         .into()
-}
-
-/// One-line text that may contain emoji: rich spans when it does, the plain
-/// preview widget otherwise.
-fn emoji_preview<'a>(text: Cow<'a, str>, ink: iced::Color) -> Element<'a> {
-    if super::format::emoji_chunks(&text).iter().any(|(_, emoji)| *emoji) {
-        bubble::styled(vec![bubble::Part { text, tint: None, link: None, font: Some(REGULAR), mark: bubble::Mark::default() }], 14.0, 20.0, ink)
-    } else {
-        preview(text, ink).into()
-    }
 }
 
 /// A quoted message: a coloured bar, who wrote it, and the start of it.

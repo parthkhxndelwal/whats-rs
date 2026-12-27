@@ -922,7 +922,7 @@ pub struct Part<'a> {
 }
 
 /// Gives emoji clusters the color emoji font, leaving code and link parts
-/// alone. Only borrowed text is split; owned parts keep their single span.
+/// alone.
 fn emoji_parts<'a>(parts: Vec<Part<'a>>) -> Vec<Part<'a>> {
     let mut out = vec![];
     for part in parts {
@@ -1136,8 +1136,9 @@ struct Shaped {
 
 impl Line<'_> {
     fn shape(&self, content: &str) -> Paragraph {
-        Paragraph::with_text(text::Text {
-            content,
+        let spans: Vec<text::Span<'_, (), Font>> = super::format::emoji_chunks(content).into_iter().map(|(chunk, emoji)| text::Span::new(chunk).font(if emoji { super::widgets::EMOJI_FONT } else { self.font })).collect();
+        Paragraph::with_spans(text::Text {
+            content: &spans,
             bounds: Size::new(f32::INFINITY, self.height),
             size: Pixels(self.size),
             line_height: text::LineHeight::Absolute(Pixels(self.height)),
