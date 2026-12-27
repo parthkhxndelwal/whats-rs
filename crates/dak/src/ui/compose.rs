@@ -317,6 +317,13 @@ fn tool(name: &str) -> Process {
     cmd
 }
 
+/// Reads `ffmpeg -sources pulse`, which marks the default source with `*`. Without a
+/// microphone the default can be a monitor, which records what the computer is playing.
+fn default_is_microphone(sources: &str) -> bool {
+    sources.lines().find_map(|s| s.strip_prefix("* ")).and_then(|s| s.split_whitespace().next())
+        .is_some_and(|name| !name.ends_with(".monitor"))
+}
+
 pub(super) struct Voice {
     path: PathBuf,
     capture: Option<Child>,
@@ -344,15 +351,26 @@ impl Voice {
     pub fn recording(&self) -> bool { self.capture.is_some() }
 
     fn start(dir: &Path) -> Result<Self, &'static str> {
-        let devices = tool("ffmpeg").args(["-hide_banner", "-list_devices", "true", "-f", "dshow", "-i", "dummy"])
-            .stderr(Stdio::piped()).output().map_err(|_| "Could not start the recorder. Reinstall whats-rs.")?;
-        let list = String::from_utf8_lossy(&devices.stderr);
-        let mic = list.lines().find(|s| s.trim().ends_with("(audio)")).and_then(|s| s.split('"').nth(1))
-            .ok_or("No microphone found. Check Windows microphone permissions.")?;
+        let (format, input) = if cfg!(windows) {
+            let devices = tool("ffmpeg").args(["-hide_banner", "-list_devices", "true", "-f", "dshow", "-i", "dummy"])
+                .stderr(Stdio::piped()).output().map_err(|_| "Could not start the recorder. Reinstall whats-rs.")?;
+            let list = String::from_utf8_lossy(&devices.stderr);
+            let mic = list.lines().find(|s| s.trim().ends_with("(audio)")).and_then(|s| s.split('"').nth(1))
+                .ok_or("No microphone found. Check Windows microphone permissions.")?;
+            ("dshow", format!("audio={mic}"))
+        } else {
+            // PulseAudio, or PipeWire through pipewire-pulse.
+            let sources = tool("ffmpeg").args(["-hide_banner", "-sources", "pulse"])
+                .stdout(Stdio::piped()).output().map_err(|_| "Could not start the recorder. Reinstall whats-rs.")?;
+            if !default_is_microphone(&String::from_utf8_lossy(&sources.stdout)) {
+                return Err("No microphone found. Check the default input in your sound settings.");
+            }
+            ("pulse", "default".to_owned())
+        };
         std::fs::create_dir_all(dir).map_err(|_| "Cannot create the voice note folder.")?;
         let path = dir.join(format!("draft-{}-{}.ogg", std::process::id(), chrono::Utc::now().timestamp_micros()));
-        let capture = tool("ffmpeg").stdin(Stdio::piped()).args(["-hide_banner", "-nostats", "-n", "-f", "dshow", "-i",
-            &format!("audio={mic}"), "-t", "300", "-ac", "1", "-ar", "16000", "-c:a", "libopus", "-b:a", "32k", "-f", "ogg"])
+        let capture = tool("ffmpeg").stdin(Stdio::piped()).args(["-hide_banner", "-nostats", "-n", "-f", format, "-i",
+            &input, "-t", "300", "-ac", "1", "-ar", "16000", "-c:a", "libopus", "-b:a", "32k", "-f", "ogg"])
             .arg(&path).spawn().map_err(|_| "Cannot start voice recording.")?;
         Ok(Self { path, capture: Some(capture), player: None, started: Instant::now(), stopping: false })
     }
@@ -362,7 +380,8 @@ impl Voice {
             && let Some(status) = child.try_wait().map_err(|_| "Recording failed.")? {
             self.capture = None;
             if !status.success() || self.path.metadata().map_or(true, |m| m.len() < 200) {
-                return Err("No audio recorded. Check Windows microphone permissions.");
+                return Err(if cfg!(windows) { "No audio recorded. Check Windows microphone permissions." }
+                    else { "No audio recorded. Check that your microphone and sound server are working." });
             }
         }
         if let Some(child) = self.player.as_mut() && child.try_wait().ok().flatten().is_some() { self.player = None; }
@@ -458,6 +477,30 @@ mod tests {
         p.start().unwrap();
         assert!(p.child.as_mut().unwrap().wait().unwrap().success());
         assert!(p.position() > 5.5, "{}", p.position());
+    }
+
+    #[test]
+    fn only_a_microphone_is_recorded() {
+        let mic = "Auto-detected sources for pulse:\n  out.monitor [Monitor of Speakers] (none)\n* in.mono [Mic] (none)\n";
+        let speakers = "Auto-detected sources for pulse:\n* out.monitor [Monitor of Speakers] (none)\n  in.mono [Mic] (none)\n";
+        let no_server = "Auto-detected sources for pulse:\nCannot list sources: Generic error in an external library\n";
+        assert!(default_is_microphone(mic));
+        assert!(!default_is_microphone(speakers));
+        assert!(!default_is_microphone(no_server));
+    }
+
+    /// Needs FFMPEG_PATH and a microphone.
+    #[test]
+    #[ignore]
+    fn the_real_recorder_saves_a_voice_note() {
+        use std::io::Write;
+        let dir = tempfile::tempdir().unwrap();
+        let mut voice = Voice::start(dir.path()).unwrap();
+        std::thread::sleep(std::time::Duration::from_secs(3));
+        voice.capture.as_mut().unwrap().stdin.take().unwrap().write_all(b"q").unwrap();
+        let begun = Instant::now();
+        while voice.recording() { assert!(begun.elapsed().as_secs() < 8, "did not stop"); voice.tick().unwrap(); std::thread::sleep(std::time::Duration::from_millis(20)); }
+        assert!(voice.path.metadata().unwrap().len() >= 200);
     }
 
     #[test]
