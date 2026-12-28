@@ -105,6 +105,19 @@ cargo test --locked
 
 The standalone build lands at **`dist\whats-rs.exe`**. Packaging embeds the `node.exe` on your `PATH` and the compiled bridge. A plain Cargo release build uses the development runtime instead.
 
+### Linux (experimental)
+
+Install Rust, Node.js 26 and FFmpeg, then run:
+
+```bash
+(cd bridge && npm ci && npm run build)
+./packaging/linux/package.sh
+```
+
+This writes `dist/whats-rs-linux-<arch>.tar.gz`. The archive uses the Node.js and FFmpeg installed on the system.
+
+The app needs a glibc at least as new as the one on the build machine, so build on an older distribution to support more systems.
+
 <details>
 <summary><strong>Extra checks and environment variables</strong></summary>
 

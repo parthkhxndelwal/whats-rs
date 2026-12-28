@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=whats-rs
+Comment=An unofficial, independent desktop client that works with WhatsApp
+Exec=whats-rs
+Icon=whats-rs
+Categories=Network;InstantMessaging;
+Terminal=false
