@@ -118,6 +118,8 @@ This writes `dist/whats-rs-linux-<arch>.tar.gz`. The archive uses the Node.js an
 
 The app needs a glibc at least as new as the one on the build machine, so build on an older distribution to support more systems.
 
+To build an x86_64 AppImage, run `./packaging/linux/appimage.sh` after `package.sh`. It needs [`appimagetool`](https://github.com/AppImage/appimagetool). The AppImage includes Node.js and uses the system's FFmpeg and `libatomic.so.1`.
+
 <details>
 <summary><strong>Extra checks and environment variables</strong></summary>
 
