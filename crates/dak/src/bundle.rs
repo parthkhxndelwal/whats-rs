@@ -56,9 +56,22 @@ fn complete(root: &Path) -> bool {
         && ["ffmpeg", "ffplay"].iter().all(|t| root.join("media").join(exe(t)).is_file())
 }
 
+/// Runtime programs that must be executable after unpacking on Unix.
+/// Archives made on Windows carry no Unix modes, so set them explicitly.
+#[cfg(unix)]
+fn needs_executable_bit(rel: &Path) -> bool {
+    rel == Path::new(node_name())
+        || rel == Path::new("media").join(exe("ffmpeg"))
+        || rel == Path::new("media").join(exe("ffplay"))
+}
+
 fn extract(root: &Path) -> Result<(), Box<dyn std::error::Error>> {
     fs::create_dir_all(root)?;
     let mut archive = ZipArchive::new(Cursor::new(BUNDLE_ZIP))?;
+    extract_from(&mut archive, root)
+}
+
+fn extract_from<R: io::Read + io::Seek>(archive: &mut ZipArchive<R>, root: &Path) -> Result<(), Box<dyn std::error::Error>> {
     for i in 0..archive.len() {
         let mut file = archive.by_index(i)?;
         let Some(rel) = file.enclosed_name() else { continue };
@@ -73,7 +86,7 @@ fn extract(root: &Path) -> Result<(), Box<dyn std::error::Error>> {
         let mut out = fs::File::create(&path)?;
         io::copy(&mut file, &mut out)?;
         #[cfg(unix)]
-        if rel == Path::new(node_name()) {
+        if needs_executable_bit(&rel) {
             use std::os::unix::fs::PermissionsExt;
             fs::set_permissions(&path, fs::Permissions::from_mode(0o755))?;
         }
@@ -116,4 +129,45 @@ pub fn materialize(data: &Path) -> Option<Runtime> {
         }
     }
     complete(&root).then_some(runtime)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    #[cfg(unix)]
+    fn executable_bits_cover_runtime_binaries() {
+        assert!(needs_executable_bit(Path::new("node")));
+        assert!(needs_executable_bit(Path::new("media/ffmpeg")));
+        assert!(needs_executable_bit(Path::new("media/ffplay")));
+        assert!(!needs_executable_bit(Path::new("bridge/bridge.mjs")));
+        assert!(!needs_executable_bit(Path::new("media/other")));
+    }
+
+    #[test]
+    #[cfg(unix)]
+    fn extract_marks_runtime_binaries_executable() {
+        use std::io::{Seek, SeekFrom, Write};
+        use std::os::unix::fs::PermissionsExt;
+
+        let mut buf = Cursor::new(Vec::new());
+        {
+            let mut zip = zip::ZipWriter::new(&mut buf);
+            for name in ["node", "media/ffmpeg", "media/ffplay", "bridge/bridge.mjs"] {
+                zip.start_file(name, zip::write::SimpleFileOptions::default()).unwrap();
+                zip.write_all(b"x").unwrap();
+            }
+            zip.finish().unwrap();
+        }
+        buf.seek(SeekFrom::Start(0)).unwrap();
+        let dir = tempfile::tempdir().unwrap();
+        extract_from(&mut ZipArchive::new(buf).unwrap(), dir.path()).unwrap();
+        for rel in ["node", "media/ffmpeg", "media/ffplay"] {
+            let mode = fs::metadata(dir.path().join(rel)).unwrap().permissions().mode();
+            assert_ne!(mode & 0o111, 0, "{rel} should be executable");
+        }
+        let bridge = fs::metadata(dir.path().join("bridge/bridge.mjs")).unwrap().permissions().mode();
+        assert_eq!(bridge & 0o111, 0, "bridge.mjs should stay non-executable");
+    }
 }
