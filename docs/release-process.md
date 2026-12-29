@@ -47,7 +47,7 @@ There are no prerelease channels in this workflow: stable `1.0.0` supersedes the
 2. Installs the Rust toolchain **read from `desktop/rust-toolchain.toml`** (currently `1.100.1`, with `rustfmt` and `clippy`) and verifies `rustup show active-toolchain` in `desktop/` matches.
 3. In `bridge/`: `npm ci`, `npm run check`, `npm run build`, `npm test` for the pinned npm baseline (Baileys `7.3.1`).
 4. Runs `packaging/build-preview-bridge.ps1` to build and test the isolated upstream candidate bridge (`WhiskeySockets/Baileys` commit `cf8c754135a4269d8e6b1438271685dc6ca113b4`, source tree hash `4ad6b22429dc2f3cd25be47a7ac9f9ae9b818f78`). The script writes `target/bridge-<revision>*/` with `BAILEYS-PREVIEW.txt`.
-5. In `desktop/`: creates an isolated synthetic `DAK_DATA` directory under the runner temp folder, then runs `cargo test --locked --lib` and `cargo build --locked --release` (the release binary is `desktop/target/release/whats-rs.exe`). No live WhatsApp test is run in CI.
+5. In `desktop/`: creates an isolated synthetic `DAK_DATA` directory under the runner temp folder, then runs `cargo build --locked --release` while the separate `test` job runs `cargo test --locked --lib` (the release binary is `desktop/target/release/whats-rs.exe`). No live WhatsApp test is run in CI.
 6. Packages with strict default packaging:
 
    ```powershell

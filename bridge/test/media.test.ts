@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { EventEmitter } from 'node:events';
 import { PassThrough } from 'node:stream';
 import { test } from 'node:test';
-import type { ChildProcess } from 'node:child_process';
+import { spawn, type ChildProcess } from 'node:child_process';
 import { MediaSession } from '../src/media.ts';
 import type { MediaPlan } from '../src/media.ts';
 
@@ -190,4 +190,12 @@ test('MediaSession.disableVideo keeps cleaning up when videoPlayer.stop throws',
     session.destroy();
     restore?.();
   }
+});
+
+test('a program that never started is never signalled', async () => {
+  const child = spawn('/no/such/program');
+  const failed = new Promise(resolve => child.once('error', resolve));
+  // Signal 0 only asks whether there is something to signal.
+  assert.equal(child.kill(0), false);
+  await failed;
 });

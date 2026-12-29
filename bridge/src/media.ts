@@ -7,7 +7,7 @@
  * places in FFMPEG_PATH and FFPLAY_PATH; without those they are taken from PATH.
  * FFplay uses the default output, and FFmpeg can target a named PulseAudio sink.
  */
-import { execFile, spawn } from 'node:child_process';
+import { execFile, spawn, ChildProcess as NodeChildProcess } from 'node:child_process';
 import type { ChildProcess } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { existsSync, readdirSync } from 'node:fs';
@@ -20,6 +20,14 @@ import {
 } from 'baileys-voip';
 import { log } from './log.ts';
 import type { CallDevice, CallDeviceChoices, CallDeviceKind, CallDeviceList, CallDeviceState } from './protocol.ts';
+
+// Stopping a program that never started, such as a missing FFmpeg, reaches
+// process 0 on macOS and Linux: this app's whole process group. Calls stop
+// theirs at once, from here and inside baileys-voip, so refuse it for all.
+const killChild = NodeChildProcess.prototype.kill;
+NodeChildProcess.prototype.kill = function (this: ChildProcess, signal) {
+  return this.pid === undefined ? false : killChild.call(this, signal);
+};
 
 export const CALL_RATE = 16_000;
 export const VIDEO_W = 640;
