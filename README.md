@@ -129,6 +129,21 @@ The live check requests a QR code without pairing. The release check compares th
 The [Windows workflow](.github/workflows/windows.yml) builds and tests the legacy iced client on pushes to `main`/`ui`, pull requests and manual runs; it no longer publishes releases on tags. Version tags `v*` run the [desktop release workflow](.github/workflows/desktop-release.yml) for the `desktop/` preview, and PR/main checks run in [desktop-preview.yml](.github/workflows/desktop-preview.yml). See the [release process](docs/release-process.md) for the tag/version guard, reviewed release notes, per-user installer, enabled updater and checksummed artifacts. Repository maintenance uses the advisory [RepoRelief](docs/REPOSITORY-RELIEF.md) workflows (`.github/workflows/reporelief-audit.yml`, `.github/workflows/pr-upkeep.yml`, configured by `.reporeliefrc.json`); they do not replace required checks or release approval.
 </details>
 
+### Linux build prerequisites
+
+The desktop preview builds on Linux (verified on Ubuntu 24.04, X11), but Linux packaging is not done yet (see #78). Besides Rust (the pinned toolchain in `desktop/rust-toolchain.toml` is fetched by rustup automatically) and Node.js for the bridge, Linux builds need the PipeWire development headers and clang for bindgen, which the audio stack uses:
+
+```bash
+sudo apt install libpipewire-0.3-dev clang libclang-dev
+```
+
+Without them the build fails in `libspa-sys` with `libpipewire-0.3 was not found in the pkg-config search path`. With them, a local demo run works fully offline with synthetic data:
+
+```bash
+cd desktop
+cargo run --features demo --locked -- --demo
+```
+
 ### Experimental desktop preview (`desktop/`)
 
 `desktop/` is the experimental new whats-rs desktop app, connected to our Baileys bridge. It builds on an open source project credited under [License and credits](#license-and-credits). Existing published `whats-rs.exe` releases remain the default iced client in `crates/dak`; the preview is excluded from the root workspace and legacy `windows.yml`, checked by desktop CI on PR/main, and has no public desktop release published yet. It uses a separate `whats-rs-preview` profile and has no login/session transfer; in-app updates are enabled and verify signed release manifests (`checksums.txt.sig`) against the committed Ed25519 public key once a signed desktop release is published. The desktop release workflow, per-user installer and portable ZIP marker layout exist in the repository, but no release tag has been pushed or published. A restricted Settings > Files import can copy verified plain text from a Dak archive into already locked direct chats. An opt-in `--mcp` stdio transport exists, but production reads are intentionally denied because authoritative unlock and archive-permanence evidence are unavailable. Proxy settings accept only an explicit `http://` HTTP CONNECT URL without credentials; ambient or unsupported proxies block startup. See the [desktop Baileys port matrix](docs/desktop-port-matrix.md) for coverage and remaining gaps.
