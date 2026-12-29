@@ -1,68 +1,95 @@
 # Desktop release process
 
-This document describes the production desktop release pipeline for `parthkhxndelwal/whats-rs`. The pipeline is implemented in `.github/workflows/desktop-release.yml`, with checks in `.github/workflows/desktop-preview.yml` and local packaging helpers under `packaging/`.
+This document describes the production desktop release pipeline for `parthkhxndelwal/whats-rs`. The pipeline is implemented in `.github/workflows/desktop-release.yml`, with checks in `.github/workflows/desktop-preview.yml`, source notes under `changelog/`, release scripts under `scripts/`, and local packaging helpers under `packaging/`.
 
-**Status:** the release workflow, installer, enabled updater (`desktop/src/updates.rs`), signing helper and packaging helpers are implemented in the repository. **No release tag has been pushed, no GitHub release has been created and no desktop artifact has been published.** The existing legacy `v1.0.0-rc.*` releases are untouched.
+**Status:** the release workflow, changelog pipeline, in-app update dialog, installer, enabled updater (`desktop/src/updates.rs`), signing helper and packaging helpers are implemented in the repository. The existing legacy `v1.0.0-rc.*` releases are untouched; new stable releases start at `1.0.0`.
 
 ## Triggers
 
 | Event | What runs |
 | --- | --- |
-| Push of a `v*` tag | `guard` → `build` → `publish`. The tag must already point at a commit on `main` (see below). |
-| `workflow_dispatch` with `tag` input | Dry run of `guard` → `build` only. `publish` is skipped by its `if:` condition, so dispatch never creates a release. The input must name an existing tag whose commit is an ancestor of `origin/main` and whose version matches `desktop/Cargo.toml`. |
-| Pull request / push to `main` or `ui` | `.github/workflows/desktop-preview.yml` runs Windows desktop CI. No release or distributable artifact is uploaded. |
+| Push of a `v*` tag | `guard` → `create-release` → `test`, `build`, `build-linux` and `build-macos` side by side → `publish`. Only stable `x.y.z` tags are accepted, and the tag must point at a commit on `main` (see below). |
+| `workflow_dispatch` with `version` and `dry_run` | The input version must be a stable `x.y.z`. With `dry_run: true`, `guard` and `build` validate the tree and build unsigned assets without creating, uploading to or publishing a GitHub release. With `dry_run: false`, the matching `v<version>` tag must already exist and the full pipeline (including draft creation and publication) runs. |
+| Pull request / push to `main` or `ui` | `.github/workflows/desktop-preview.yml` runs Windows desktop CI, including changelog and release-tool checks and packaging gate tests. No release or distributable artifact is uploaded. |
 | Legacy `.github/workflows/windows.yml` | Runs the legacy iced client on pull requests, pushes to `main`/`ui`, and manual dispatch only. The `v*` tag trigger and legacy `release` job were removed so tags cannot publish a duplicate or legacy `whats-rs.exe` release. |
 
-The release workflow does not run on untagged commits. Top-level permissions are `contents: read`; only the `publish` job requests `contents: write`. The `publish` job uses the protected `desktop-release` GitHub environment, which holds the `WHATS_RS_UPDATE_SIGNING_KEY` secret; restrict deployment to `v*` tags with maintainer approval in repository settings.
+The release workflow does not run on untagged commits. Top-level permissions are `contents: read`; only the `create-release` and `publish` jobs request `contents: write`. The `publish` job uses the protected `desktop-release` GitHub environment, which holds the `WHATS_RS_UPDATE_SIGNING_KEY` secret; restrict deployment to `v*` tags with maintainer approval in repository settings.
 
-## Version, tag and release-notes flow
+## Version, tag and changelog flow
 
-1. **Version and tag must agree.** In `desktop/Cargo.toml`, `[package] version` is currently `0.23.0-beta.1`; the matching tag is `v0.23.0-beta.1` (the guard strips the leading `v` and compares the exact string). Bump the Cargo version (and lockfile where needed) in a normal pull request before tagging.
-2. **Tag a commit already on `main`.** The guard runs `git merge-base --is-ancestor <tagged-commit> origin/main` and fails for tags on unmerged branches, feature branches or stray commits. Merge first, then push the tag.
-3. **Commit reviewed release notes before tagging.** Notes live at `packaging/release-notes/<tag>.md` (see [packaging/release-notes/README.md](../packaging/release-notes/README.md) and [TEMPLATE.md](../packaging/release-notes/TEMPLATE.md)).
-   - Stable tags (no `-` in the version) **fail** if the notes file is missing.
-   - Prerelease tags (version contains `-`, e.g. `v0.23.0-beta.1`) may omit the file; the publish job then uses the placeholder `Prerelease build of whats-rs <tag>.` Committing reviewed notes is still preferred; a draft for the current version is in `packaging/release-notes/v0.23.0-beta.1.md`.
-   - The notes file must be non-empty. The release body is always the explicit file or placeholder; the workflow never uses `--generate-notes`/autogenerated notes.
-4. **Publish.** The `publish` job checks out the tag, downloads the built assets, re-verifies every hash, and runs:
+The changelog is the single source of truth for release notes, the GitHub release body and the in-app update dialog:
 
-   ```text
-   gh release create <tag> --verify-tag --title "whats-rs <tag>" --notes-file <notes> [--prerelease --latest=false | --latest] <assets...>
+- `changelog/unreleased.md` collects notes for the next release.
+- `changelog/<version>.md` holds one reviewed file per stable release (`x.y.z`), with front matter `version`, `date` and a `title` of 2–8 words.
+- `changelog/index.json` is generated from released files only and served to the app update dialog (via raw GitHub on `main`).
+- `CHANGELOG.md` is the generated human-readable changelog.
+
+Bullets sit under `## App` and groups `### New`, `### Improvements`, `### Fixes` and `### Misc`. The strongest one to three bullets start with a bold lead (`**Label:** ...`); the update dialog pulls those out as highlights and keeps the rest in collapsible groups. See [changelog/README.md](../changelog/README.md) for the format.
+
+1. **Prepare the release notes and version.** Edit `changelog/unreleased.md`, then run:
+
+   ```powershell
+   node scripts/release/prepare.mjs 1.1.0
    ```
 
-   Tags containing `-` are marked `--prerelease --latest=false`; stable tags are marked `--latest`. `--verify-tag` aborts if the remote tag does not exist.
+   This promotes `changelog/unreleased.md` to `changelog/<version>.md` with today's date (or `--date YYYY-MM-DD`), bumps `desktop/Cargo.toml` and the `whats-rs` entry in `desktop/Cargo.lock`, and regenerates `CHANGELOG.md` and `changelog/index.json`. For the first release, `changelog/1.0.0.md`, `desktop/Cargo.toml` and `desktop/Cargo.lock` are already at `1.0.0`; review the committed result rather than running `prepare.mjs` over an existing release file.
+2. **Merge to `main` before tagging.** The guard verifies `git merge-base --is-ancestor <tagged-commit> origin/main` and fails for tags on unmerged branches or stray commits.
+3. **Tag the exact commit.** The tag is `v<version>`; the guard rejects prerelease suffixes, checks that `desktop/Cargo.toml` and `desktop/Cargo.lock` both carry the matching `x.y.z` version, runs `node scripts/changelog/build.mjs --check`, requires `changelog/<version>.md`, and renders the release body/title with `scripts/changelog/release-notes.mjs`. The workflow never uses `--generate-notes`/autogenerated notes.
+4. **Draft first, then publish.** `create-release` creates (or updates, if still a draft) a draft GitHub release named `whats-rs <version>: <title>` with the rendered notes. A draft is invisible to the updater. If a published release with the tag already exists, the job refuses to overwrite it. `build` then produces and verifies the Windows x64 assets, and `publish` signs the manifest, uploads every asset to the draft, verifies the remote draft inventory, and publishes with `gh release edit <tag> --draft=false --latest`.
+
+There are no prerelease channels in this workflow: stable `1.0.0` supersedes the legacy `v1.0.0-rc.*` prereleases semver-wise. The legacy `crates/dak` iced client keeps its historical `1.0.0-rc.2` version and is not part of the new release line.
 
 ## What the release build does
 
-`build` runs on `windows-latest` with `timeout-minutes: 300`:
+`build` runs on `windows-latest` with `timeout-minutes: 300` and checks out the release commit (`refs/tags/v<version>` when publishing, or the dispatch ref for a dry run):
 
-1. Checks out the tagged commit.
-2. Sets up Node.js **26.3.1 x64** with `actions/setup-node` (pinned action SHA, package-manager caching disabled).
-3. Installs the Rust toolchain **read from `desktop/rust-toolchain.toml`** (currently `1.100.1`, with `rustfmt` and `clippy`) and verifies `rustup show active-toolchain` in `desktop/` matches.
-4. In `bridge/`: `npm ci`, `npm run check`, `npm run build`, `npm test` for the pinned npm baseline (Baileys `7.3.1`).
-5. Runs `packaging/build-preview-bridge.ps1` to build and test the isolated upstream candidate bridge (`WhiskeySockets/Baileys` commit `cf8c754135a4269d8e6b1438271685dc6ca113b4`, source tree hash `4ad6b22429dc2f3cd25be47a7ac9f9ae9b818f78`). The script writes `target/bridge-<revision>*/` with `BAILEYS-PREVIEW.txt`.
-6. In `desktop/`: creates an isolated synthetic `DAK_DATA` directory under the runner temp folder, then runs `cargo test --locked --lib` and `cargo build --locked --release` (the release binary is `desktop/target/release/whats-rs.exe`). No live WhatsApp test is run in CI.
-7. Packages with strict default packaging:
+1. Sets up Node.js **26.3.1 x64** with `actions/setup-node` (pinned action SHA, package-manager caching disabled).
+2. Installs the Rust toolchain **read from `desktop/rust-toolchain.toml`** (currently `1.100.1`, with `rustfmt` and `clippy`) and verifies `rustup show active-toolchain` in `desktop/` matches.
+3. In `bridge/`: `npm ci`, `npm run check`, `npm run build`, `npm test` for the pinned npm baseline (Baileys `7.3.1`).
+4. Runs `packaging/build-preview-bridge.ps1` to build and test the isolated upstream candidate bridge (`WhiskeySockets/Baileys` commit `cf8c754135a4269d8e6b1438271685dc6ca113b4`, source tree hash `4ad6b22429dc2f3cd25be47a7ac9f9ae9b818f78`). The script writes `target/bridge-<revision>*/` with `BAILEYS-PREVIEW.txt`.
+5. In `desktop/`: creates an isolated synthetic `DAK_DATA` directory under the runner temp folder, then runs `cargo test --locked --lib` and `cargo build --locked --release` (the release binary is `desktop/target/release/whats-rs.exe`). No live WhatsApp test is run in CI.
+6. Packages with strict default packaging:
 
    ```powershell
    ./packaging/package-desktop.ps1 -BridgeDist $env:CANDIDATE_BRIDGE -AllowCandidateBridge -OutputDirectory dist/package
    ```
 
    This fetches the pinned FFmpeg build (SHA-256 verified by `packaging/fetch-ffmpeg.ps1`), assembles the complete notice/source bundle and runs crate notices with `-FailOnGaps`. The staged bridge includes `BAILEYS-PREVIEW.txt`.
-8. Installs Inno Setup `6.7.1` through Chocolatey (`choco install innosetup --version=6.7.1 --no-progress -y`) when `iscc.exe` is not already present and locates `ISCC.exe`.
-9. Runs `packaging/assemble-desktop-release.ps1 -PackageZip dist/package/whats-rs-desktop-preview-windows-x64.zip -Version <version> -OutputDirectory dist/release -IsccPath $env:ISCC -RequireCandidateBridge`, followed by `packaging/verify-desktop-release.ps1 -Directory dist/release -Version <version>`. The assembly script builds the versioned portable ZIP with a nested `whats-rs-v<version>-x86_64-pc-windows-msvc/` root folder plus `whats-rs-portable.txt` containing `whats-rs-portable-v1\n`, and compiles the installer from the unchanged extracted package (without the portable marker).
-10. Uploads `dist/release/*` as the workflow artifact `desktop-release-assets` (retention 7 days). A dispatch dry run stops here. The build job has no signing secret, so this workflow artifact's manifest is unsigned and is not a published release.
+7. Installs Inno Setup `6.7.1` through Chocolatey (`choco install innosetup --version=6.7.1 --no-progress -y`) when `iscc.exe` is not already present and locates `ISCC.exe`.
+8. Runs `packaging/assemble-desktop-release.ps1 -PackageZip dist/package/whats-rs-desktop-preview-windows-x64.zip -Version <version> -OutputDirectory dist/release -IsccPath $env:ISCC -RequireCandidateBridge`, followed by `packaging/verify-desktop-release.ps1 -Directory dist/release -Version <version>`. The assembly script builds the versioned portable ZIP with a nested `whats-rs-v<version>-x86_64-pc-windows-msvc/` root folder plus `whats-rs-portable.txt` containing `whats-rs-portable-v1\n`, and compiles the installer from the unchanged extracted package (without the portable marker).
+9. Uploads `dist/release/*` as the workflow artifact `desktop-release-assets` (retention 7 days). A dispatch dry run stops here. The build job has no signing secret, so this workflow artifact's manifest is unsigned and is not a published release.
 
-### Publish job (tag pushes only)
+### Linux and macOS jobs
 
-`publish` only runs for `push` of a `refs/tags/v*` ref; `workflow_dispatch` never reaches it. It runs in the protected `desktop-release` GitHub environment (configured with the `WHATS_RS_UPDATE_SIGNING_KEY` secret; limit deployment to `v*` tags with maintainer approval), checks out the tag, sets up Node 26.3.1 x64, downloads `desktop-release-assets` into `dist/release`, and re-runs `packaging/verify-desktop-release.ps1`. It then runs:
+`build-linux` (Ubuntu 24.04, so the result needs glibc 2.39) and `build-macos` (Apple silicon) build the same candidate bridge, then run `packaging/linux/package.sh` with `packaging/linux/appimage.sh`, and `desktop/packaging/macos/package.sh`. Crate licences and MPL-2.0 sources come from `scripts/release/crate-licenses.mjs`, which fails on any crate without a licence text. `packaging/smoke-unix.sh` then starts each package with a fake bridge and checks the real bridge's handshake; nothing contacts WhatsApp. FFmpeg is not included on either system.
+
+The macOS app is signed ad hoc and not notarized, so it cannot update itself; neither can the `.tar.gz`. Both say when a release is out. The AppImage updates itself.
+
+### Publish job
+
+`publish` runs only when `dry_run` is not `true` and `guard`, `create-release`, `test` and every build succeeded. It runs in the protected `desktop-release` GitHub environment (configured with the `WHATS_RS_UPDATE_SIGNING_KEY` secret; limit deployment to `v*` tags with maintainer approval), checks out the release commit, sets up Node 26.3.1 x64, downloads `desktop-release-assets` into `dist/release`, and re-runs `packaging/verify-desktop-release.ps1`. It then:
 
 ```powershell
 # WHATS_RS_UPDATE_SIGNING_KEY is a protected environment secret (Ed25519 PKCS#8 PEM)
 node packaging/sign-update.mjs dist/release
-./packaging/verify-desktop-release.ps1 -Directory dist/release -Version <version> -RequireSignature
+./packaging/verify-desktop-release.ps1 -Directory dist/release -Version <version> -AllPlatforms -RequireSignature
 ```
 
-The signing step fails closed when `WHATS_RS_UPDATE_SIGNING_KEY` is missing, mismatched with the committed `desktop/assets/update-public-key.hex`, or unable to verify its own output; a signed manifest is therefore required for publication. `packaging/sign-update.mjs` rewrites `checksums.txt` with the same bytes the assembly script produced and writes the raw 64-byte `checksums.txt.sig`, so the publish job then uploads all files in `dist/release/` (including `checksums.txt.sig`) with `gh release create`. No `.sig` is fabricated or generated without the real key. `workflow_dispatch` builds and uploads only the unsigned internal workflow artifact for inspection and never publishes.
+The signing step fails closed when `WHATS_RS_UPDATE_SIGNING_KEY` is missing, mismatched with the committed `desktop/assets/update-public-key.hex`, or unable to verify its own output; a signed manifest is therefore required for publication. `packaging/sign-update.mjs` rewrites `checksums.txt` with the same bytes the assembly script produced and writes the raw 64-byte `checksums.txt.sig`.
+
+Next it uploads every file in `dist/release/` (including `checksums.txt.sig`) to the draft release with `gh release upload <tag> --clobber`. It then lists the repository releases, requires the tag to still be a draft, and runs `node scripts/release/verify-release-assets.mjs <release.json> <version>`, which requires every one of the twelve expected assets exactly once with a positive size:
+
+- `whats-rs-v<version>-x86_64-pc-windows-msvc.zip`
+- `whats-rs-v<version>-x86_64-pc-windows-msvc.zip.sha256`
+- `whats-rs-v<version>-x86_64-pc-windows-msvc-setup.exe`
+- `whats-rs-v<version>-x86_64-pc-windows-msvc-setup.exe.sha256`
+- `whats-rs-v<version>-x86_64-unknown-linux-gnu.tar.gz` and its `.sha256`
+- `whats-rs-<version>-x86_64.AppImage` and its `.sha256`
+- `whats-rs-v<version>-macos-arm64.dmg` and its `.sha256`
+- `checksums.txt`
+- `checksums.txt.sig`
+
+Only after that check does it publish the draft as the latest release (`gh release edit <tag> --draft=false --latest`) and print the release URL/status. A failure before that step leaves the unpublished draft and workflow artifact for inspection; no `.sig` is fabricated or generated without the real key.
 
 ### Candidate bridge status and packaging gates
 
@@ -74,7 +101,7 @@ The signing step fails closed when `WHATS_RS_UPDATE_SIGNING_KEY` is missing, mis
 
 ## Release artifacts and checksums
 
-For version `<version>` (for example `0.23.0-beta.1`), the release contains exactly:
+For version `<version>` (for example `1.0.0`), the release contains exactly:
 
 | File | Purpose |
 | --- | --- |
@@ -82,6 +109,8 @@ For version `<version>` (for example `0.23.0-beta.1`), the release contains exac
 | `whats-rs-v<version>-x86_64-pc-windows-msvc-setup.exe` | Per-user Inno Setup installer built from the flat strict package extracted before the portable ZIP marker is added. The portable marker is **not** installed by the installer. |
 | `whats-rs-v<version>-x86_64-pc-windows-msvc.zip.sha256` | Sidecar for the portable ZIP. |
 | `whats-rs-v<version>-x86_64-pc-windows-msvc-setup.exe.sha256` | Sidecar for the installer. |
+| `whats-rs-v<version>-x86_64-unknown-linux-gnu.tar.gz`, `whats-rs-<version>-x86_64.AppImage` | Linux packages with Node.js, the bridge and all notices. Each has a `.sha256` sidecar. |
+| `whats-rs-v<version>-macos-arm64.dmg` | Disk image with `whats-rs.app`, whose `Contents/Resources` holds Node.js, the bridge and all notices. Has a `.sha256` sidecar. |
 | `checksums.txt` | Consolidated sorted SHA-256 manifest over all regular release files except `checksums.txt` and `checksums.txt.sig`, i.e. the portable ZIP, installer and both `.sha256` sidecars. |
 | `checksums.txt.sig` | Raw 64-byte Ed25519 signature over the exact bytes of `checksums.txt`, added in the publish job (not present in the unsigned build-job artifact). |
 
@@ -96,11 +125,11 @@ For version `<version>` (for example `0.23.0-beta.1`), the release contains exac
 Local verification:
 
 ```powershell
-./packaging/verify-desktop-release.ps1 -Directory dist/release -Version 0.23.0-beta.1
+./packaging/verify-desktop-release.ps1 -Directory dist/release -Version 1.0.0
 Get-Content dist/release/checksums.txt
-Get-FileHash dist/release/whats-rs-v0.23.0-beta.1-x86_64-pc-windows-msvc-setup.exe -Algorithm SHA256
+Get-FileHash dist/release/whats-rs-v1.0.0-x86_64-pc-windows-msvc-setup.exe -Algorithm SHA256
 # After the publish job signs:
-./packaging/verify-desktop-release.ps1 -Directory dist/release -Version 0.23.0-beta.1 -RequireSignature
+./packaging/verify-desktop-release.ps1 -Directory dist/release -Version 1.0.0 -AllPlatforms -RequireSignature
 ```
 
 ## Windows installer
@@ -118,17 +147,18 @@ Local test:
 
 ```powershell
 ./packaging/package-desktop.ps1 -BridgeDist <candidate-dir> -AllowCandidateBridge -OutputDirectory dist/package
-./packaging/assemble-desktop-release.ps1 -PackageZip dist/package/whats-rs-desktop-preview-windows-x64.zip -Version 0.23.0-beta.1 -OutputDirectory dist/release -RequireCandidateBridge
-./packaging/verify-desktop-release.ps1 -Directory dist/release -Version 0.23.0-beta.1
+./packaging/assemble-desktop-release.ps1 -PackageZip dist/package/whats-rs-desktop-preview-windows-x64.zip -Version 1.0.0 -OutputDirectory dist/release -RequireCandidateBridge
+./packaging/verify-desktop-release.ps1 -Directory dist/release -Version 1.0.0
 ```
 
 For local layout/checksum checks without Inno Setup, `assemble-desktop-release.ps1 -SkipInstaller` builds only the portable ZIP with its sidecar and checksums; release CI never uses that switch, and the full `verify-desktop-release.ps1` check expects the installer.
 
 ## Desktop CI (non-release)
 
-`.github/workflows/desktop-preview.yml` runs on pushes to `main`/`ui`, on path-filtered pull requests (`desktop/**`, `bridge/**`, `packaging/**`, `docs/desktop-licenses/**`, the workflow itself) and manual dispatch. On `windows-latest` it:
+`.github/workflows/desktop-preview.yml` runs on pushes to `main`/`ui`, on path-filtered pull requests (`desktop/**`, `bridge/**`, `packaging/**`, `changelog/**`, `scripts/**`, `docs/desktop-licenses/**`, the workflows themselves) and manual dispatch. On `windows-latest` it:
 
 - sets up pinned Node 26.3.1 x64 and the Rust toolchain from `desktop/rust-toolchain.toml`;
+- runs `node scripts/changelog/build.mjs --check` and `node --test scripts/changelog/lib.test.mjs scripts/release/release-tools.test.mjs`;
 - runs `npm ci`, `npm run check`, `npm run build`, `npm test` in `bridge/`;
 - runs `cargo check --locked` and `cargo test --locked --lib` in `desktop/` with an isolated synthetic `DAK_DATA` directory;
 - runs `./packaging/soak-desktop-preview.ps1 -FixtureOnly` and `./packaging/package-desktop-test.ps1` (packaging, notice/disclosure, candidate-refusal/allow and smoke-fixture checks);
@@ -136,25 +166,29 @@ For local layout/checksum checks without Inno Setup, `assemble-desktop-release.p
 
 ## Prerequisites and secrets
 
-- The desktop code, packaging scripts, release notes file and this workflow must be merged to `main` before tagging; the guard rejects tags whose commit is not an ancestor of `origin/main`.
-- The GitHub repository must allow Actions to run on tag pushes and grant the job-scoped `GITHUB_TOKEN` `contents: write` in the `publish` job (default restricted token permissions with job override is sufficient). No personal access token is needed.
+- The desktop code, changelog files, release scripts, packaging scripts and this workflow must be merged to `main` before tagging; the guard rejects tags whose commit is not an ancestor of `origin/main`.
+- The GitHub repository must allow Actions to run on tag pushes and grant the job-scoped `GITHUB_TOKEN` `contents: write` in the `create-release` and `publish` jobs (default restricted token permissions with job override is sufficient). No personal access token is needed.
 - **Required secret for publishing:** `WHATS_RS_UPDATE_SIGNING_KEY` (Ed25519 PKCS#8 PEM private key matching committed `desktop/assets/update-public-key.hex`) is configured as an environment secret on the protected `desktop-release` environment. The publish job fails closed if it is missing; guard, build, desktop CI and `workflow_dispatch` dry runs do not need it. Never expose it to PR or build jobs, never echo it, and keep an offline backup (see [packaging/UPDATE_SIGNING.md](../packaging/UPDATE_SIGNING.md)).
 - The protected `desktop-release` environment holds that secret; keep deployment restricted to `v*` tags with maintainer approval so publishing cannot happen without review.
 - Pin review: workflow actions are pinned to full commit SHAs; Node is pinned to 26.3.1 x64; Rust is read from `desktop/rust-toolchain.toml`; FFmpeg is pinned by URL and SHA-256 in `packaging/fetch-ffmpeg.ps1`; Inno Setup is pinned to `6.7.1` via Chocolatey in CI. Chocolatey and `actions/setup-node`/rustup need network access on the runner.
 - The strict notice gate currently passes with **0 explicit notice/source gaps** and ships **15 disclosures** (`desktop-crates/DISCLOSURES.md`, `manifest.json`). Those disclosures are not legal clearance; do not describe an artifact as legally cleared or WhatsApp Web parity, and do not claim live QA from synthetic tests alone.
 - Existing legacy `v1.0.0-rc.*` tags/releases predate this workflow. New `v*` tags are reserved for the desktop release workflow and its version guard; do not tag legacy iced versions with `v*` anymore.
 
-## Updater signing and asset naming
+## Updater, release notes and idle install
 
-The desktop updater is implemented and enabled (`ENABLED = true`) in `desktop/src/updates.rs` for `parthkhxndelwal/whats-rs`. It checks published releases (including prereleases while running a prerelease), recognizes the legacy `zapfast` name and `Programs/whats-rs Preview/whats-rs.exe`, and embeds the committed Ed25519 public key `desktop/assets/update-public-key.hex` as `publisher_key`. It verifies update manifests fail-closed: it requires a raw 64-byte Ed25519 `checksums.txt.sig` over the exact bytes of `checksums.txt` against the committed public key before parsing checksums or downloading an installer. Missing, malformed, wrong-key or unverifiable signatures are rejected with no unsigned fallback and no runtime key fetch. The signing helper is `packaging/sign-update.mjs`; see [packaging/UPDATE_SIGNING.md](../packaging/UPDATE_SIGNING.md) for key custody, rotation and helper usage. Tests live in `packaging/sign-update.test.mjs` (5 passed), and the updater flag tests live in `desktop/tests/update_flags.rs` (3 passed). Do not reuse another project's keys, certificates, repository slugs or package identities.
+The desktop updater is implemented and enabled (`ENABLED = true`) in `desktop/src/updates.rs` for `parthkhxndelwal/whats-rs`. It checks published releases, recognizes `Programs/whats-rs Preview/whats-rs.exe`, and embeds the committed Ed25519 public key `desktop/assets/update-public-key.hex` as `publisher_key`. It verifies update manifests fail-closed: it requires a raw 64-byte Ed25519 `checksums.txt.sig` over the exact bytes of `checksums.txt` against the committed public key before parsing checksums or downloading an installer. Missing, malformed, wrong-key or unverifiable signatures are rejected with no unsigned fallback and no runtime key fetch. The signing helper is `packaging/sign-update.mjs`; see [packaging/UPDATE_SIGNING.md](../packaging/UPDATE_SIGNING.md) for key custody, rotation and helper usage. Tests live in `packaging/sign-update.test.mjs` and `desktop/tests/update_flags.rs`. Do not reuse another project's keys, certificates, repository slugs or package identities.
 
 The release workflow is wired to that contract:
 
-- **Asset naming and portable layout stay stable.** The updater selects `whats-rs-v<version>-x86_64-pc-windows-msvc-setup.exe` for Windows installs and `whats-rs-v<version>-x86_64-pc-windows-msvc.zip` for portable copies, expecting `whats-rs-v<version>-x86_64-pc-windows-msvc/whats-rs.exe` inside the zip and the `whats-rs-v<version>-x86_64-pc-windows-msvc/whats-rs-portable.txt` marker (`whats-rs-portable-v1\n`). `checksums.txt` covers every regular release file except itself and `checksums.txt.sig` (both assets and their `.sha256` sidecars), matching `packaging/sign-update.mjs` byte-for-byte. Stable releases are marked `--latest`; prereleases are marked `--prerelease --latest=false`.
-- **Fail-closed publish signing.** The publish job (and only the publish job) receives the configured environment secret `WHATS_RS_UPDATE_SIGNING_KEY` and runs `node packaging/sign-update.mjs dist/release`, then re-runs `verify-desktop-release.ps1 -RequireSignature` before `gh release create`. The helper checks that the private key matches the committed public key, writes `checksums.txt` and the 64-byte `checksums.txt.sig`, and verifies the written signature without printing key material. If the secret is missing, mismatched or invalid, publication fails; no unsigned manifest is published and no placeholder `.sig` is generated. Guard, build, desktop CI and `workflow_dispatch` dry runs never receive the secret and produce only internal unsigned workflow artifacts.
+- **Asset naming and portable layout stay stable.** The updater selects `whats-rs-v<version>-x86_64-pc-windows-msvc-setup.exe` for Windows installs and `whats-rs-v<version>-x86_64-pc-windows-msvc.zip` for portable copies, expecting `whats-rs-v<version>-x86_64-pc-windows-msvc/whats-rs.exe` inside the zip and the `whats-rs-v<version>-x86_64-pc-windows-msvc/whats-rs-portable.txt` marker (`whats-rs-portable-v1\n`). `checksums.txt` covers every regular release file except itself and `checksums.txt.sig` (both assets and their `.sha256` sidecars), matching `packaging/sign-update.mjs` byte-for-byte. Stable releases are published as `--latest`.
+- **Structured in-app release notes.** When a newer release is offered, the app requests `changelog/index.json` from raw GitHub on `main` through the proxy-aware client and filters entries newer than the running version up to the offered version. The update dialog shows “What's new in <version>”, the current and offered version with date, up to three bold-lead highlights with icons, collapsible groups for the remaining notes, and a GitHub link. If the notes request fails, the dialog still offers download/install and the GitHub link; notes are never required to update.
+- **Download, idle and restart controls.** Update checks and background downloads follow the Settings toggles; automatic download is enabled by default while restarting stays explicit. A downloaded update shows “Ready to restart” with “Install when idle” and “Restart now”. “Install when idle” waits while a call, recording or camera is active, then shows a 5-second countdown and installs; “Cancel” stops the countdown. Closing the dialog leaves a background download running.
+- **Fail-closed publish signing.** The publish job (and only the publish job) receives the configured environment secret `WHATS_RS_UPDATE_SIGNING_KEY` and runs `node packaging/sign-update.mjs dist/release`, then re-runs `verify-desktop-release.ps1 -RequireSignature` before uploading to the draft and verifying the remote asset inventory. The helper checks that the private key matches the committed public key, writes `checksums.txt` and the 64-byte `checksums.txt.sig`, and verifies the written signature without printing key material. If the secret is missing, mismatched or invalid, publication fails; no unsigned manifest is published and no placeholder `.sig` is generated. Guard, build, desktop CI and `workflow_dispatch` dry runs never receive the secret and produce only internal unsigned workflow artifacts.
 - **Secret custody.** Store the Ed25519 PKCS#8 PEM private key as `WHATS_RS_UPDATE_SIGNING_KEY` on the protected `desktop-release` environment, limited to `v*` tags with maintainer approval and an offline backup. Never commit it, echo it, enable shell tracing in the signing step, or pass it to pull-request/build jobs. Local checks can use `packaging/sign-update.mjs --key-file <path>` with a key file outside the repository. Rotation follows `packaging/UPDATE_SIGNING.md` (`additional_publisher_keys` and the committed public key); old clients only trust keys embedded in their own binary, so ship trust for the next key before switching the signing secret.
 - **Authenticode is separate and not configured.** The installer and `whats-rs.exe` currently have no Authenticode signature, so Windows SmartScreen may warn. Optional code signing must use our own certificate/Azure Artifact Signing/OIDC identity and be verified `Valid` before upload; do not claim signed executables or installer until then.
 - **Signed updates only.** The updater is enabled and verifies signatures before trusting checksums; never add an unsigned fallback. No tag has been pushed and no publish job has run, so there is currently no signed release artifact; do not describe local/dry-run artifacts as signed. If the signing secret must be rotated or lost, stop automatic publication and follow the manual recovery procedure in `packaging/UPDATE_SIGNING.md`.
+
+This pipeline covers stable releases for Windows x64, Linux x64 and Apple silicon macOS, the GitHub-hosted updater, changelog-fed update notes and the in-app dialog/idle install. A download mirror and nightly builds are not implemented.
 
 ## RepoRelief workflows
 
@@ -168,6 +202,10 @@ Both are pinned to RepoRelief v1.1.0 (`4a5c2e79672fcd17991ff5f3fbc0edaedf84a2a4`
 ## Local verification of this implementation
 
 ```powershell
+# Changelog generation check and release-tool tests
+node scripts/changelog/build.mjs --check
+node --test scripts/changelog/lib.test.mjs scripts/release/release-tools.test.mjs
+
 # PowerShell syntax checks (all touched scripts)
 $files = ./packaging/package-desktop.ps1, ./packaging/package-desktop-test.ps1, ./packaging/assemble-desktop-release.ps1, ./packaging/verify-desktop-release.ps1
 foreach ($f in $files) {
@@ -186,6 +224,6 @@ python -c "import yaml, pathlib; [yaml.safe_load(p.read_text(encoding='utf-8')) 
 iscc /Qp /DVersion=0.0.0-ci /DNumericVersion=0.0.0.0 /DStageDir=<extracted-package> /DOutputDir=<out> /DIconFile=<repo>\crates\dak\assets\icon.ico desktop\packaging\windows\whats-rs.iss
 ```
 
-Latest local synthetic verification (2026-12-28, isolated synthetic data): bridge `npm test` **275 passed** (after the null-quote, HTTP 403 media retry and profile-photo host fixes); desktop `cargo test --locked --lib` **3,710 passed / 27 ignored**; legacy `cargo test --locked -p dak` **264 passed / 6 ignored**; `cargo test --locked --test update_flags` **3 passed**; `node --test packaging/sign-update.test.mjs` **5 passed**; and `./packaging/package-desktop-test.ps1` packaging tests passed. No live WhatsApp or paired-device verification is recorded.
+Latest local synthetic verification (2026-12-29, isolated synthetic data): `node scripts/changelog/build.mjs --check` passed; release tool tests **7 passed**; desktop `cargo test --locked --lib` **3,719 passed / 0 failed / 27 ignored**; `cargo test --locked --test update_flags` **3 passed**; `node --test packaging/sign-update.test.mjs` **5 passed**; packaging tests passed. No live WhatsApp or paired-device verification is recorded.
 
 No tag has been pushed, and no release has been published.

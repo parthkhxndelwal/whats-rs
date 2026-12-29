@@ -8,8 +8,11 @@ on:
       - 'desktop/**'
       - 'bridge/**'
       - 'packaging/**'
+      - 'changelog/**'
+      - 'scripts/**'
       - 'docs/desktop-licenses/**'
       - '.github/workflows/desktop-preview.yml'
+      - '.github/workflows/desktop-release.yml'
   workflow_dispatch:
 
 permissions:
@@ -29,6 +32,8 @@ jobs:
     env:
       FASTFRAME_EGUI_BIDI: '1'
       CARGO_TERM_COLOR: always
+      CARGO_INCREMENTAL: '0'
+      CARGO_PROFILE_DEV_DEBUG: '0'
     steps:
       - name: Check out repository
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
@@ -63,6 +68,20 @@ jobs:
             throw "Rust toolchain mismatch: expected $channel from desktop/rust-toolchain.toml, got '$active'."
           }
 
+      - name: Reuse compiled dependencies
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: desktop
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+
+      - name: Check changelog and release tooling
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $true
+          node scripts/changelog/build.mjs --check
+          node --test scripts/changelog/lib.test.mjs scripts/release/release-tools.test.mjs
+
       - name: Check, build and test baseline bridge
         working-directory: bridge
         shell: pwsh
@@ -84,8 +103,9 @@ jobs:
           $ErrorActionPreference = 'Stop'
           $PSNativeCommandUseErrorActionPreference = $true
           New-Item -ItemType Directory -Force -Path $env:DAK_DATA | Out-Null
-          cargo check --locked
-          cargo test --locked --lib
+          # Building the program for its tests checks what `cargo check` did,
+          # without compiling every dependency a second time.
+          cargo test --locked --lib --bins
 
       - name: Run offline fixture replay and reconnect checks
         shell: pwsh

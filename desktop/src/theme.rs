@@ -1256,19 +1256,32 @@ pub fn mark(ui: &egui::Ui, center: egui::Pos2, diameter: f32) {
 }
 
 /// Draws the logo's shape in two flat colours, for the empty conversation's
-/// faint watermark.
-pub fn logo(ui: &egui::Ui, center: egui::Pos2, diameter: f32, disc: Color32, glyph: Color32) {
-    ui.painter().circle_filled(center, diameter / 2.0, disc);
-    // Match `packaging/icons/whats-rs-small.svg`: the bubble sits a little
-    // right of and above the centre, where its tail balances it.
-    let icon_size = diameter * 0.674;
-    let icon_rect = egui::Rect::from_center_size(
-        center + Vec2::new(diameter * 0.009, -diameter * 0.009),
-        Vec2::splat(icon_size),
-    );
-    Icon::MessageCircle
-        .image(glyph, icon_size)
-        .paint_at(ui, icon_rect);
+/// faint watermark: `body` for its rounded square, `glyph` for its bubbles.
+pub fn logo(ui: &egui::Ui, center: egui::Pos2, diameter: f32, body: Color32, glyph: Color32) {
+    let ctx = ui.ctx();
+    let pixels = (diameter * ctx.pixels_per_point()).round().max(1.0) as usize;
+    let side = egui::Rect::from_center_size(center, Vec2::splat(diameter));
+    let uv = egui::Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0));
+    for (bubbles, tint) in [(false, body), (true, glyph)] {
+        let id = egui::Id::unique(("whats-rs-logo", pixels, bubbles));
+        let texture = match ctx.data_mut(|data| data.get_temp::<egui::TextureHandle>(id)) {
+            Some(texture) => texture,
+            None => {
+                let image = egui::ColorImage::from_rgba_unmultiplied(
+                    [pixels, pixels],
+                    &crate::util::logo_mask_rgba(pixels, bubbles),
+                );
+                let texture = ctx.load_texture(
+                    format!("whats-rs-logo-{pixels}-{bubbles}"),
+                    image,
+                    egui::TextureOptions::LINEAR,
+                );
+                ctx.data_mut(|data| data.insert_temp(id, texture.clone()));
+                texture
+            }
+        };
+        ui.painter().image(texture.id(), side, uv, tint);
+    }
 }
 
 /// A pill-shaped text button: filled for the primary action, outlined

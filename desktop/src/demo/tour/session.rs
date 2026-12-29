@@ -387,6 +387,7 @@ pub(super) fn append(app: &mut App, row: Message) {
     if let Some(chat) = app.chats.iter_mut().find(|chat| chat.id == row.chat) {
         chat.last_activity = row.timestamp;
         chat.last = Some(LastMessage {
+            mentions: Vec::new(),
             labelled: row.content.labelled(),
             missed_call: false,
             from_me: row.from_me,

@@ -307,7 +307,7 @@ mod tests {
         let root = tempfile::tempdir().unwrap();
         let paths = |key: &str| crate::paths::AppDirs::under(&root.path().join(key));
         let upstream_dirs = paths("other-app");
-        let upstream = fastframe_instance::Slot::at(&upstream_dirs.runtime, "fastsapp");
+        let upstream = fastframe_instance::Slot::at(&upstream_dirs.runtime, "other-app");
         let upstream_commands = Seen::default();
         let record = Arc::clone(&upstream_commands);
         let fastframe_instance::Claim::First(_upstream) =
@@ -383,7 +383,7 @@ mod tests {
             fastframe_instance::Claim::Declined
         ));
 
-        assert_ne!(raw_request(&dir, "fastsapp:show", None), "fastsapp:ok\n");
+        assert_ne!(raw_request(&dir, "other-app:show", None), "other-app:ok\n");
         assert_eq!(
             raw_request(&dir, "whats-rs-preview:show", None),
             "whats-rs-preview:ok\n"

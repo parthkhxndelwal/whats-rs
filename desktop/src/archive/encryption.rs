@@ -431,7 +431,6 @@ mod tests {
         upstream.ensure().unwrap();
         preview.ensure().unwrap();
 
-        assert_ne!(KEYRING_SERVICE, "rocks.zapfast.ZapFast");
         assert_ne!(
             archive_key_identity(&upstream.archive_db()).unwrap(),
             archive_key_identity(&preview.archive_db()).unwrap()

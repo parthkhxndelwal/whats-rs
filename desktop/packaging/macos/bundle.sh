@@ -1,7 +1,10 @@
 #!/bin/bash
-# Build the whats-rs preview app from a GUI binary on macOS.
+# Build the whats-rs app from a GUI binary on macOS.
 #
 #   packaging/macos/bundle.sh <binary> <output.app> <version>
+#
+# BRIDGE_DIST, NODE_BINARY and NOTICES, when set, are copied into Resources,
+# where Config::locate looks for the bridge and its runtime.
 #
 # Set CODESIGN_IDENTITY to use a Developer ID. Otherwise, use the ad-hoc
 # signature required on arm64.
@@ -44,6 +47,16 @@ iconutil -c icns "$iconset" -o "$app/Contents/Resources/whats-rs.icns"
 sounds="$here/../../assets/sounds"
 cp "$sounds/receive.wav" "$app/Contents/Resources/whats-rs-receive.wav"
 cp "$sounds/alert.wav" "$app/Contents/Resources/whats-rs-alert.wav"
+
+if [ -n "${BRIDGE_DIST:-}" ]; then
+    cp -R "$BRIDGE_DIST" "$app/Contents/Resources/bridge"
+    mkdir -p "$app/Contents/Resources/runtime"
+    cp "${NODE_BINARY:?}" "$app/Contents/Resources/runtime/node"
+    chmod 755 "$app/Contents/Resources/runtime/node"
+fi
+if [ -n "${NOTICES:-}" ]; then
+    cp -R "$NOTICES" "$app/Contents/Resources/notices"
+fi
 
 # Attach the microphone entitlement before native-packages preserves it when
 # replacing the ad-hoc signature with a hardened Developer ID signature.

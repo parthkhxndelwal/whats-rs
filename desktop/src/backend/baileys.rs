@@ -136,6 +136,15 @@ impl Config {
     fn locate(data: PathBuf) -> Self {
         let exe = std::env::current_exe().unwrap_or_default();
         let here = exe.parent().unwrap_or(Path::new("."));
+        // A macOS bundle keeps everything but its executable in Resources.
+        #[cfg(target_os = "macos")]
+        let resources = here.join("../Resources");
+        #[cfg(target_os = "macos")]
+        let here = if resources.join("bridge").is_dir() {
+            resources.as_path()
+        } else {
+            here
+        };
         let node = if cfg!(windows) { "node.exe" } else { "node" };
         let installed_node = here.join("runtime").join(node);
         let installed_script = here.join("bridge").join("bridge.mjs");
@@ -224,18 +233,22 @@ impl Bridge {
         let mut process = Process::new(&config.node);
         // Resolve bundled tools beside the desktop executable, independently
         // of the working directory used by Explorer or the login item.
-        #[cfg(windows)]
-        if let Some(root) = std::env::current_exe().ok().and_then(|exe| exe.parent().map(Path::to_owned)) {
-            let media = root.join("media");
-            for (key, file) in [("FFMPEG_PATH", "ffmpeg.exe"), ("FFPLAY_PATH", "ffplay.exe")] {
-                let tool = media.join(file);
-                if tool.is_file() {
-                    process.env(key, tool);
-                }
+        for (key, name) in [("FFMPEG_PATH", "ffmpeg"), ("FFPLAY_PATH", "ffplay")] {
+            if (cfg!(windows) || std::env::var_os(key).is_none())
+                && let Some(tool) = crate::animation::media_tool(name)
+            {
+                process.env(key, tool);
             }
         }
         process
             .arg("--no-warnings")
+            // The bridge mostly waits, so a small heap matters more than speed.
+            .args([
+                "--optimize-for-size",
+                "--max-semi-space-size=1",
+                "--single-threaded-gc",
+                "--v8-pool-size=1",
+            ])
             .arg(&config.script)
             .arg(&config.data)
             .stdin(Stdio::piped())
@@ -2000,6 +2013,10 @@ fn reject_command(
         // utilities::command answers these before the reject path; keep the
         // fallback consistent with the same disabled wording if it is reached.
         CheckForUpdates => ui.emit(Event::UpdateChecked(Err(crate::updates::DISABLED.into()))),
+        FetchUpdateNotes { to, .. } => ui.emit(Event::UpdateNotes {
+            version: to,
+            result: Err(crate::updates::DISABLED.into()),
+        }),
         InspectUpdate => ui.emit(Event::UpdateSupport(Err(crate::updates::DISABLED.into()))),
         DownloadUpdate { .. } => {
             ui.emit(Event::UpdateDownloaded(Err(crate::updates::DISABLED.into())))

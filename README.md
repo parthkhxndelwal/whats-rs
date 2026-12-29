@@ -2,23 +2,22 @@
   <img src="crates/dak/assets/icon.svg" width="88" alt="">
   <h1>whats-rs</h1>
   <p><strong>An unofficial, independent desktop client that works with WhatsApp.</strong><br>
-  Built in Rust for Windows. Not affiliated with WhatsApp or Meta.<br>
-  One executable. Searchable local history. Light and dark themes.</p>
+  Built in Rust for Windows, macOS and Linux. Not affiliated with WhatsApp or Meta.<br>
+  Native interface. Searchable local history. Light, dark and custom themes.</p>
 
-  [![Windows](https://github.com/parthkhxndelwal/whats-rs/actions/workflows/windows.yml/badge.svg)](https://github.com/parthkhxndelwal/whats-rs/actions/workflows/windows.yml)
-  [![Windows x64](https://img.shields.io/badge/Windows-x64-1674d1)](#get-started)
-  [![Release candidate](https://img.shields.io/badge/1.0.0-RC2-ecac31)](docs/DESKTOP-V1.md)
+  [![Desktop checks](https://github.com/parthkhxndelwal/whats-rs/actions/workflows/desktop-preview.yml/badge.svg)](https://github.com/parthkhxndelwal/whats-rs/actions/workflows/desktop-preview.yml)
+  [![Latest release](https://img.shields.io/github/v/release/parthkhxndelwal/whats-rs?color=1674d1)](https://github.com/parthkhxndelwal/whats-rs/releases/latest)
   [![License: MIT](https://img.shields.io/badge/license-MIT-21c063)](LICENSE)
 
-  **[Windows releases](https://github.com/parthkhxndelwal/whats-rs/releases) · [Get started](#get-started) · [Build from source](#build-from-source) · [Contribute](#contribute)**
+  **[Download](https://github.com/parthkhxndelwal/whats-rs/releases/latest) · [Get started](#get-started) · [Build from source](#build-from-source) · [Contribute](#contribute)**
 </div>
 
-![Sunday Hikes in dark mode, with a pinned meeting point, quoted reply, profile photos and a heart reaction](docs/screenshots/hikes.png)
+![The dark theme: a chat list beside a conversation with a photo, a document, voice messages, a quoted reply and a link preview](docs/screenshots/chat-dark.png)
 
-Plan a hike in a group chat, send a voice note, or find the address someone shared last month. **whats-rs** runs as a native Windows app. It keeps synced conversations on your PC so you can search them offline.
+Chat, call, share files and find the address someone sent last month. **whats-rs** is a native desktop app: no browser engine, and synced conversations stay on your computer, where you can search them offline.
 
 > [!WARNING]
-> **Unofficial, unsigned release candidate.** This is not an official WhatsApp app. WhatsApp's terms restrict unofficial clients, and it may limit or ban accounts that use them. Use a spare account and decide for yourself whether to accept that risk. Read the [disclaimer](#disclaimer) first. [See what still needs verification](docs/DESKTOP-V1.md).
+> **Unofficial and unsigned.** This is not an official WhatsApp app. WhatsApp's terms restrict unofficial clients, and it may limit or ban accounts that use them. Use a spare account and decide for yourself whether to accept that risk. Read the [disclaimer](#disclaimer) first.
 
 ## What this project is for
 
@@ -31,11 +30,19 @@ whats-rs is a free, open source, non-commercial project to learn how far a small
 
 ## Get started
 
-1. **Download** `whats-rs.exe` from a [GitHub release](https://github.com/parthkhxndelwal/whats-rs/releases) for Windows 10 or 11 x64. Published releases contain the default iced client described here, not the experimental `desktop/` preview. If the build you want has no published asset yet, [build it locally](#build-from-source).
-2. **Open the executable.** The app unpacks its own runtime on first launch. You can start chatting without installing Node.js.
-3. **Link your phone.** In WhatsApp, open **Linked devices → Link a device** and scan the QR code. You can also choose phone-number pairing in the desktop app.
+Download the file for your system from the [latest release](https://github.com/parthkhxndelwal/whats-rs/releases/latest):
 
-Voice messages, videos and calls work without installing anything else: [FFmpeg](https://ffmpeg.org) is included in the download.
+| System | File | Notes |
+| :--- | :--- | :--- |
+| **Windows 10 or 11** (x64) | `…-windows-msvc-setup.exe`, or the portable `.zip` | Installs for you only, without administrator rights. SmartScreen may warn: choose **More info → Run anyway**. |
+| **macOS 11 or later** (Apple silicon) | `…-macos-arm64.dmg` | Not notarized. If macOS blocks it, allow it under **System Settings → Privacy & Security**. |
+| **Linux** (x64, glibc 2.39 or later) | `….AppImage`, or the `.tar.gz` | Make the AppImage executable, then open it. |
+
+Then, in WhatsApp on your phone, open **Linked devices → Link a device** and scan the QR code, or pair with your phone number.
+
+Calls and some videos use [FFmpeg](https://ffmpeg.org). The Windows downloads include it. On macOS run `brew install ffmpeg`; on Linux install `ffmpeg` with your package manager. On Linux whats-rs also needs a running keyring service (GNOME Keyring or KWallet), which most desktops have. Everything else each download needs is inside it.
+
+The Linux and macOS downloads are new: each one is started automatically before a release, but has not yet been tried with a linked account. `checksums.txt` in each release lists every file's SHA-256.
 
 ## Everyday conversations
 
@@ -49,118 +56,81 @@ Voice messages, videos and calls work without installing anything else: [FFmpeg]
 | **Presence** | See typing, recording, online and last seen when a contact shares them. |
 | **Notifications** | See the sender’s picture when available. Group alerts fall back to the group picture. App lock hides message previews and faces. |
 
-![A light theme conversation about a film camera, with a quoted reply and live typing dots](docs/screenshots/camera.png)
+| Light theme | Search |
+| :---: | :---: |
+| ![The same conversation in the light theme](docs/screenshots/chat-light.png) | ![Search results grouped into chats, messages and contacts](docs/screenshots/search.png) |
 
-*Both screenshots use the app’s Rust renderer, fictional chats and [Pexels stock photos](docs/screenshots/README.md). The people pictured are models.*
+*Screenshots show the app's offline demo, with made-up chats and [freely licensed pictures](docs/screenshots/README.md).*
 
 ### Where your data lives
 
-Messages and session credentials live under `%LOCALAPPDATA%\Dak`. Local history covers what has synced to this device. Use your phone for older messages outside that history, poll voting and view-once content.
+Messages and the linked-device session stay on your computer, in the `whats-rs-preview` profile folder of your account. Local history covers what has synced to this device; use your phone for older messages and view-once content.
 
-**App lock protects the window.** The local SQLite files are unencrypted. Protect your Windows account and disk, and keep the profile folder out of shared backups, bug reports and source control.
-
-<details>
-<summary><strong>Optional: let an MCP client read one chat</strong></summary>
-
-Configure a trusted stdio client to launch `whats-rs.exe` with the argument `--mcp`. Open a chat and choose **Allow MCP to read chat**. The client can call `read_recent` and `search_messages` while the app is unlocked and connected.
-
-Choose **Revoke MCP access** or switch chats to stop sharing. The app records access decisions in `mcp-audit.log` without message content. A connected client may send returned text to its provider. There are no send or edit tools.
-</details>
+The message archive is encrypted with a key in your system's keyring. The linked-device session beside it is not, so protect your computer account and disk, and keep the profile folder out of shared backups, bug reports and source control.
 
 ## Inside whats-rs
 
-The desktop draws its own interface with [iced](https://iced.rs) and a CPU renderer. A bundled Node.js child process handles WhatsApp through [Baileys](https://github.com/WhiskeySockets/Baileys). The two processes exchange newline-delimited JSON over stdio.
+The interface is drawn with [egui](https://github.com/emilk/egui) on the GPU. A bundled Node.js process handles WhatsApp through [Baileys](https://github.com/WhiskeySockets/Baileys), so a Baileys update stays inside the bridge. The two exchange newline-delimited JSON over stdio.
 
 ```mermaid
 flowchart LR
-    UI["Rust · iced"] <--> Engine["Rust engine"]
-    Engine <--> DB[("SQLite")]
+    UI["Rust · egui"] <--> Engine["Rust backend"]
+    Engine <--> DB[("Encrypted SQLite")]
     Engine <-->|stdio| Bridge["Node · Baileys"]
     Bridge <--> WA["WhatsApp"]
 ```
 
 | Start here | For |
 | --- | --- |
-| [Desktop UI](crates/dak/src/ui) | Chat layout, animation, composer and app lock |
-| [Engine](crates/dak/src/engine.rs) · [Store](crates/dak/src/store.rs) | Send queue, reconnects and local history |
+| [Desktop UI](desktop/src/ui) | Chat list, conversation, settings and themes |
+| [Backend](desktop/src/backend) · [Archive](desktop/src/archive.rs) | Sending, reconnects and local history |
 | [Bridge](bridge/src/wa.ts) · [Protocol](bridge/src/protocol.ts) | WhatsApp events and the TypeScript ↔ Rust contract |
-| [Performance notes](docs/PERFORMANCE.md) | Memory measurements and rendering benchmarks |
-| [Release notes](docs/releases/) · [Release checklist](docs/DESKTOP-V1.md) · [Baileys notes](docs/BAILEYS.md) | Release metadata, compatibility and remaining device tests |
-| [Desktop preview notes](docs/releases/desktop-preview.md) | Experimental `desktop/` preview status, verification, packaging gate and limits |
-| [Desktop Baileys port matrix](docs/desktop-port-matrix.md) | Desktop preview coverage, synthetic vs live status and remaining gaps |
+| [Changelog](CHANGELOG.md) · [Release process](docs/release-process.md) | What changed, and how releases are built and signed |
+| [Baileys notes](docs/BAILEYS.md) · [Port matrix](docs/desktop-port-matrix.md) | Compatibility, coverage and remaining gaps |
+
+The earlier [iced](https://iced.rs) client is still in `crates/dak`. The `1.0.0-rc` releases were built from it.
 
 ## Build from source
 
-On Windows x64, install **Rust 1.96 with MSVC**, **Node.js 26** and **PowerShell 7**. From the repository root:
+Install [Rust](https://rustup.rs) (rustup fetches the pinned toolchain) and **Node.js 26**. On Windows you also need the MSVC build tools and **PowerShell 7**. On Linux:
 
-```powershell
+```bash
+sudo apt install libpipewire-0.3-dev clang libclang-dev libasound2-dev
+```
+
+Then, from the repository root:
+
+```bash
 cd bridge
 npm ci
-npm run check
 npm run build
 npm test
-cd ..
-cargo test --locked
-.\packaging\package.ps1
-.\packaging\smoke.ps1
+cd ../desktop
+cargo test --locked --lib
+cargo run --locked --release --bin whats-rs
 ```
 
-The standalone build lands at **`dist\whats-rs.exe`**. Packaging embeds the `node.exe` on your `PATH` and the compiled bridge. A plain Cargo release build uses the development runtime instead.
+`cargo run --locked --features demo --bin whats-rs -- --demo` opens the offline demo without an account.
 
-<details>
-<summary><strong>Extra checks and environment variables</strong></summary>
-
-```powershell
-.\packaging\ui-regression.ps1
-.\packaging\smoke.ps1 -Mcp
-cd bridge
-npm run test:live
-npm run check:release
-```
-
-The live check requests a QR code without pairing. The release check compares the manifest and lockfile with npm’s latest Baileys version. Both require internet access.
+| Package | Command |
+| --- | --- |
+| Windows ZIP | `.\packaging\package-desktop.ps1` |
+| Linux archive, then AppImage | `packaging/linux/package.sh`, `packaging/linux/appimage.sh` |
+| macOS disk image | `desktop/packaging/macos/package.sh` |
 
 | Variable | Purpose |
 | --- | --- |
 | `DAK_DATA` | Use a separate local profile for testing |
-| `DAK_BRIDGE` | Point development builds at a different `bridge.mjs` |
-| `FFMPEG_PATH` / `FFPLAY_PATH` | Use your own FFmpeg and FFplay instead of the included ones |
-
-The [Windows workflow](.github/workflows/windows.yml) builds and tests the legacy iced client on pushes to `main`/`ui`, pull requests and manual runs; it no longer publishes releases on tags. Version tags `v*` run the [desktop release workflow](.github/workflows/desktop-release.yml) for the `desktop/` preview, and PR/main checks run in [desktop-preview.yml](.github/workflows/desktop-preview.yml). See the [release process](docs/release-process.md) for the tag/version guard, reviewed release notes, per-user installer, enabled updater and checksummed artifacts. Repository maintenance uses the advisory [RepoRelief](docs/REPOSITORY-RELIEF.md) workflows (`.github/workflows/reporelief-audit.yml`, `.github/workflows/pr-upkeep.yml`, configured by `.reporeliefrc.json`); they do not replace required checks or release approval.
-</details>
-
-### Linux build prerequisites
-
-The desktop preview builds on Linux (verified on Ubuntu 24.04, X11), but Linux packaging is not done yet (see #78). Besides Rust (the pinned toolchain in `desktop/rust-toolchain.toml` is fetched by rustup automatically) and Node.js for the bridge, Linux builds need the PipeWire development headers and clang for bindgen, which the audio stack uses:
-
-```bash
-sudo apt install libpipewire-0.3-dev clang libclang-dev
-```
-
-Without them the build fails in `libspa-sys` with `libpipewire-0.3 was not found in the pkg-config search path`. With them, a local demo run works fully offline with synthetic data:
-
-```bash
-cd desktop
-cargo run --features demo --locked -- --demo
-```
-
-Local Linux archives can then be built with `packaging/linux/package.sh` (tarball; Node.js is copied from your PATH, FFmpeg/FFplay must be on PATH at run time) and `packaging/linux/appimage.sh` (x86_64 AppImage with a pinned Node.js; needs `appimagetool`). Both produce local smoke artifacts marked `LOCAL-SMOKE-ONLY.txt`, not redistributable releases, until the PowerShell notice assembly in `packaging/package-desktop.ps1` is ported.
-
-### Experimental desktop preview (`desktop/`)
-
-`desktop/` is the experimental new whats-rs desktop app, connected to our Baileys bridge. It builds on an open source project credited under [License and credits](#license-and-credits). Existing published `whats-rs.exe` releases remain the default iced client in `crates/dak`; the preview is excluded from the root workspace and legacy `windows.yml`, checked by desktop CI on PR/main, and has no public desktop release published yet. It uses a separate `whats-rs-preview` profile and has no login/session transfer; in-app updates are enabled and verify signed release manifests (`checksums.txt.sig`) against the committed Ed25519 public key once a signed desktop release is published. The desktop release workflow, per-user installer and portable ZIP marker layout exist in the repository, but no release tag has been pushed or published. A restricted Settings > Files import can copy verified plain text from a Dak archive into already locked direct chats. An opt-in `--mcp` stdio transport exists, but production reads are intentionally denied because authoritative unlock and archive-permanence evidence are unavailable. Proxy settings accept only an explicit `http://` HTTP CONNECT URL without credentials; ambient or unsupported proxies block startup. See the [desktop Baileys port matrix](docs/desktop-port-matrix.md) for coverage and remaining gaps.
-
-Synthetic checks for this tree: the bridge suite passed **275** tests (after the null-quote, HTTP 403 media retry and profile-photo host fixes); desktop `cargo test --locked --lib` passed **3,710** tests (0 failed, 27 ignored); legacy `cargo test --locked -p dak` passed **264** tests (0 failed, 6 ignored); updater flag tests passed **3**; `packaging/sign-update.test.mjs` passed **5**; packaging tests (`./packaging/package-desktop-test.ps1`) passed; and desktop `cargo check` passed. No live WhatsApp or paired-device verification is recorded.
-
-Desktop preview packaging is gated on objective notice/source completeness: the explicit notice/source gap list for the locked crate graph is empty (`-FailOnGaps` passes), and default packaging includes `README.md`, crate notices, MPL-2.0 sources, and `desktop-crates/DISCLOSURES.md` recording 15 shipped patent/attribution/provenance disclosures. The disclosures are not legal clearance and are not a packaging blocker. A candidate bridge (`BAILEYS-PREVIEW.txt`) is refused by default; release packaging opts in explicitly with `-AllowCandidateBridge` (still strict on notice gaps and used by the desktop release workflow), while `-LocalSmokeOnly` remains the distinctly named non-distributable local smoke ZIP path. See [desktop preview notes](docs/releases/desktop-preview.md) for reproducible PowerShell steps, verification and passed smoke/soak evidence (including the two-hour offline soak on the latest local-smoke-only package), the notice/disclosure gate and full limitations, the [release process](docs/release-process.md) for the installer, versioned artifacts, enabled updater and signing setup, the [port matrix](docs/desktop-port-matrix.md) for current coverage, and [UPSTREAM.md](UPSTREAM.md) for provenance, attribution, notices, and the refresh procedure.
+| `DAK_BRIDGE` / `DAK_NODE` | Use a different `bridge.mjs` or Node.js |
+| `FFMPEG_PATH` / `FFPLAY_PATH` | Use your own FFmpeg and FFplay |
 
 ## Contribute
 
 New here? Pick a [good first issue](https://github.com/parthkhxndelwal/whats-rs/labels/good%20first%20issue) or browse the [feature backlog](https://github.com/parthkhxndelwal/whats-rs/issues?q=is%3Aissue%20is%3Aopen%20label%3A%22whatsapp-web-parity%22). The [contributor guide](CONTRIBUTING.md) maps the code and test commands. For vulnerabilities, use [private security reporting](SECURITY.md).
 
-[Report a bug](https://github.com/parthkhxndelwal/whats-rs/issues) with your Windows version, steps to reproduce and a fictional example. Keep personal logs, phone numbers, QR codes and session files private.
+[Report a bug](https://github.com/parthkhxndelwal/whats-rs/issues) with your system and version, steps to reproduce and a fictional example. Keep personal logs, phone numbers, QR codes and session files private.
 
-For a pull request, run the checks above. Mirror bridge contract changes in [Rust](crates/dak/src/protocol.rs) and add a regression test. For visual changes, include [demo screenshots](docs/screenshots/README.md).
+For a pull request, run the checks above. Mirror [bridge contract](bridge/src/protocol.ts) changes in the [Rust backend](desktop/src/backend) and add a regression test. For visual changes, include [demo screenshots](docs/screenshots/README.md).
 
 ## Disclaimer
 
@@ -182,4 +152,4 @@ The connection to WhatsApp is made by [Baileys](https://github.com/WhiskeySocket
 
 The MIT License covers this project's code. It grants no rights to the names, trademarks or artwork of others.
 
-`desktop/` sources are not part of the default `whats-rs.exe` built by `packaging/package.ps1` or published in GitHub releases. They are a partial import of [ZapFast](https://github.com/crmne/zapfast), MIT © 2026 Carmine Paolino ([`desktop/LICENSE`](desktop/LICENSE)), separately packaged only by the opt-in isolated preview scripts, which bundle the desktop notices, crate notices, MPL-2.0 sources and shipped disclosures. Default packaging is gated on zero explicit notice/source gaps (`-FailOnGaps`) and ships 15 disclosures (not legal clearance); `-LocalSmokeOnly` remains for candidate-bridge (`BAILEYS-PREVIEW.txt`) and synthetic smoke-only artifacts. Imported assets keep their own licenses (Unicode CLDR emoji keywords, Material Symbols, Lucide/Feather icons, Roboto, Inter and Noto Color Emoji fonts, demo media). The notification sounds under `desktop/assets/sounds` are original whats-rs effects under the root [MIT License](LICENSE), not Pidgin files; historical Pidgin attribution is retained in the notices. See [Third-party notices](THIRD_PARTY_NOTICES.md), [desktop preview notes](docs/releases/desktop-preview.md), and [UPSTREAM.md](UPSTREAM.md).
+The app in `desktop/` includes third-party MIT-licensed code, credited in the [third-party notices](THIRD_PARTY_NOTICES.md). Every download includes the notices of what it is built from, with sources for the MPL-2.0 parts. Imported assets keep their own licenses (Unicode CLDR emoji keywords, Material Symbols, Lucide/Feather icons, Roboto, Inter and Noto Color Emoji fonts, demo media). The notification sounds under `desktop/assets/sounds` are original whats-rs effects under the root [MIT License](LICENSE), not Pidgin files; historical Pidgin attribution is retained in the notices. See [Third-party notices](THIRD_PARTY_NOTICES.md) and the [desktop preview notes](docs/releases/desktop-preview.md).

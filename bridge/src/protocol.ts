@@ -54,7 +54,7 @@ export interface SendLinkPreview {
   description?: string;
   jpeg?: string;
 }
-export interface Quote { id: string; sender?: string; text: string }
+export interface Quote { id: string; sender?: string; text: string; mentions?: Mention[] }
 /** Someone mentioned in a message. `user` is the raw @user placeholder; `id` is the person's canonical id. */
 export interface Mention { id: string; user: string }
 

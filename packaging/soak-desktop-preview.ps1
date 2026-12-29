@@ -12,7 +12,7 @@ $ErrorActionPreference = 'Stop'
 $fixtures = Join-Path $PSScriptRoot 'desktop-preview-fixtures'
 $temp = [IO.Path]::GetTempPath()
 if ($env:LOCALAPPDATA) {
-    $agentTemp = Join-Path $env:LOCALAPPDATA 'Temp/opencode'
+    $agentTemp = Join-Path $env:LOCALAPPDATA 'Temp/whats-rs'
     if (Test-Path -LiteralPath $agentTemp -PathType Container) { $temp = $agentTemp }
 }
 $root = Join-Path $temp ("whats-rs-preview-soak-" + [guid]::NewGuid())

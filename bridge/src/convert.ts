@@ -437,6 +437,18 @@ export function mentions(context: Context, id: (jid: string) => string, chat?: s
   return out.length ? out : undefined;
 }
 
+/** People a quote names. WhatsApp often strips the quoted message's own list,
+ * so privacy-id placeholders whose person is known are resolved from the text. */
+function quotedMentions(context: Context, id: (jid: string) => string, chat: string, text: string): Mention[] | undefined {
+  const out = mentions(context, id, chat, text) ?? [];
+  for (const [, user] of text.matchAll(/@(\d{5,})/g)) {
+    if (out.some(mention => mention.user === user)) continue;
+    const lid = `${user}@lid`, known = id(lid);
+    if (known !== lid) out.push({ id: known, user: user! });
+  }
+  return out.length ? out : undefined;
+}
+
 export function message(m: WAMessage, chat: string, id: (jid: string) => string, me: string | undefined): Message | undefined {
   if (!m.key.id || motionChild(m.message)) return undefined;
   let b = body(m.message);
@@ -484,6 +496,8 @@ export function message(m: WAMessage, chat: string, id: (jid: string) => string,
     const privateQuote = messageEphemeral({ message: c.quotedMessage })?.kind === 'disappearing';
     const quote: Quote = { id: c.stanzaId, text: q && !privateQuote ? q.text || label(q.kind) : 'Message' };
     if (c.participant) quote.sender = id(jidNormalizedUser(c.participant));
+    const named = q && !privateQuote ? quotedMentions(q.context, id, chat, q.text) : undefined;
+    if (named) quote.mentions = named;
     out.quote = quote;
   }
   return out;

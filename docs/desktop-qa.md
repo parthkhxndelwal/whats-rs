@@ -52,7 +52,7 @@ The working tree expects a **candidate bridge** for the optional upstream APIs, 
 Use a new temp root for every run. `DAK_DATA` is the root; the preview stores its files under `DAK_DATA\whats-rs-preview\` (config, state, cache, runtime), not directly in `DAK_DATA`.
 
 ```powershell
-$qaRoot = Join-Path $env:LOCALAPPDATA ("Temp\opencode\whats-rs-qa-" + [guid]::NewGuid())
+$qaRoot = Join-Path $env:LOCALAPPDATA ("Temp\whats-rs-qa-" + [guid]::NewGuid())
 $profile = Join-Path $qaRoot 'profile'
 $stage = Join-Path $qaRoot 'preview'
 New-Item -ItemType Directory -Path $profile, $stage -Force | Out-Null

@@ -13,6 +13,7 @@ $scratch = Join-Path $target ("candidate-" + [guid]::NewGuid())
 $trial = Join-Path $scratch 'bridge'
 $destination = Join-Path $target "bridge-$revision"
 $before = $env:DAK_DATA
+$npm = if ($IsWindows) { 'npm.cmd' } else { 'npm' }
 New-Item -ItemType Directory -Path $trial -Force | Out-Null
 Push-Location $trial
 try {
@@ -31,9 +32,9 @@ try {
     foreach ($item in 'src','test','tools','package.json','package-lock.json','build.mjs','tsconfig.json') {
         Copy-Item -LiteralPath (Join-Path $bridge $item) -Destination $trial -Recurse
     }
-    npm.cmd ci --prefer-offline --no-audit --no-fund --ignore-scripts
+    & $npm ci --prefer-offline --no-audit --no-fund --ignore-scripts
     # Type-check the bridge against the public compatibility baseline.
-    npm.cmd run check
+    & $npm run check
     $pkg = 'node_modules/baileys/package.json'
     $metadata = Get-Content $pkg -Raw | ConvertFrom-Json
     if ($metadata.version -ne '7.3.1' -or $metadata.main -notmatch '^(\./)?lib/index\.js$') {
@@ -41,7 +42,7 @@ try {
     }
     $metadata.version += "+preview.$($revision.Substring(0,12))"
     $metadata | ConvertTo-Json -Depth 32 | Set-Content -Encoding utf8NoBOM $pkg
-    & ./node_modules/.bin/esbuild.cmd ../packages/baileys/src/index.ts --bundle --platform=node --format=esm --packages=external --outfile=node_modules/baileys/lib/index.js
+    & "./node_modules/.bin/esbuild$(if ($IsWindows) { '.cmd' })" ../packages/baileys/src/index.ts --bundle --platform=node --format=esm --packages=external --outfile=node_modules/baileys/lib/index.js
     # Detect a fallback to the npm implementation before any packaging.
     @'
 import assert from 'node:assert/strict';
@@ -52,9 +53,9 @@ for (const keepStarred of [true, false]) {
   const patch = chatModificationToAppPatch({ clear: true, keepStarred, lastMessages }, jid);
   assert.deepEqual(patch.index, ['clearChat', jid, keepStarred ? '0' : '1', '0']);
 }
-'@ | node.exe --input-type=module
-    npm.cmd run build
-    npm.cmd test
+'@ | node --input-type=module
+    & $npm run build
+    & $npm test
     Copy-Item ../packages/baileys/LICENSE dist/LICENSE-Baileys.txt
     @(
         "Source: https://github.com/WhiskeySockets/Baileys/tree/$revision/packages/baileys"

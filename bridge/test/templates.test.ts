@@ -524,3 +524,16 @@ test('recovery CLI requires an explicit profile path', (t) => {
   assert.equal(help.status, 0);
   assert.match(help.stdout, /Usage:/);
 });
+
+test('a quote names the people its text mentions, even without the quoted message\'s own list', () => {
+  const id = (jid: string) => jid === '271790000000001@lid' ? '15550000001@s.whatsapp.net' : jid;
+  const quoting = (quotedMessage: object) => message({
+    key: { remoteJid: '1@g.us', id: 'REPLY', participant: '15550000002@s.whatsapp.net' }, messageTimestamp: 1,
+    message: { extendedTextMessage: { text: 'Done', contextInfo: { stanzaId: 'ASK', participant: '15550000003@s.whatsapp.net', quotedMessage } } },
+  } as never, '1@g.us', id, undefined)?.quote;
+  const text = '@271790000000001 and @271790000000009 can you share it?';
+  const named = [{ id: '15550000001@s.whatsapp.net', user: '271790000000001' }];
+  assert.deepEqual(quoting({ conversation: text })?.mentions, named);
+  assert.deepEqual(quoting({ extendedTextMessage: { text, contextInfo: { mentionedJid: ['271790000000001@lid'] } } })?.mentions, named);
+  assert.equal(quoting({ conversation: 'nobody' })?.mentions, undefined);
+});

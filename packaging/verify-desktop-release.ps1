@@ -20,6 +20,8 @@ param(
     [Parameter(Mandatory)][string]$Directory,
     [Parameter(Mandatory)][string]$Version,
     [switch]$RequireSignature,
+    # Also expect the Linux and macOS downloads.
+    [switch]$AllPlatforms,
     [string]$PublicKeyPath
 )
 
@@ -37,6 +39,13 @@ $expectedAssets = @(
     "whats-rs-v$Version-x86_64-pc-windows-msvc.zip",
     "whats-rs-v$Version-x86_64-pc-windows-msvc-setup.exe"
 )
+if ($AllPlatforms) {
+    $expectedAssets += @(
+        "whats-rs-v$Version-x86_64-unknown-linux-gnu.tar.gz",
+        "whats-rs-$Version-x86_64.AppImage",
+        "whats-rs-v$Version-macos-arm64.dmg"
+    )
+}
 [Array]::Sort($expectedAssets, [System.StringComparer]::Ordinal)
 
 $portableName = "whats-rs-v$Version-x86_64-pc-windows-msvc.zip"

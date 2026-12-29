@@ -33,4 +33,6 @@ Use the pinned Baileys version and its [official docs](https://baileys.wiki/) wh
 
 ## Pull requests
 
+Follow the [naming rules](docs/naming.md): no other app is named in branches, titles, commits or code.
+
 Keep each PR focused on one outcome. Explain what changed for users, link its issue and list what you verified. For media or presence behavior, distinguish a synthetic test from a paired-device check. Link the [security policy](SECURITY.md) instead of filing a public issue for a vulnerability.

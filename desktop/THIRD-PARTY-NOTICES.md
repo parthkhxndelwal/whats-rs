@@ -354,7 +354,7 @@ Public License instead of this License.
 
 ## Unicode CLDR emoji keywords
 
-`assets/emoji/keywords-en.tsv`, built into ZapFast for emoji search, is derived
+`assets/emoji/keywords-en.tsv`, built into the app for emoji search, is derived
 from the English annotations of Unicode CLDR 49
 (<https://cldr.unicode.org>): the keywords in lower case, without the names
 and skin tone variants (see `assets/emoji/README.md`). CLDR is distributed

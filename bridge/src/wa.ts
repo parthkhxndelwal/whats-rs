@@ -35,6 +35,7 @@ import type { ReactionKey } from './reactions.ts';
 import { STATUS_CHAT, statusAudience, statusHistory, statusSender, statusStory, storyExpiry } from './statuses.ts';
 import { stickerPackContent, stickerPackFiles } from './sticker-packs.ts';
 import { stickerFavoritePatch, stickerFavoriteSync, stickerRecentRemovedSync } from './sticker-favorites.ts';
+import { parseAbProps, parseDisappearingMode } from './startup.ts';
 import { Store, type SendAttempt } from './store.ts';
 
 type Auth = Awaited<ReturnType<typeof useSqliteAuthState>>;
@@ -231,6 +232,15 @@ export class WhatsApp {
 
   #expiryTimer: NodeJS.Timeout;
   #blocklistFetch?: { sock: WASocket; result: Promise<string[]> };
+  /** Privacy snapshot and in-flight read for the current connection. */
+  #privacy?: { sock: WASocket; values: Record<string, string>; at: number };
+  #privacyFetch?: { sock: WASocket; result: Promise<Record<string, string>> };
+  /** Default disappearing timer loaded by startup or set locally. */
+  #timerSock?: WASocket;
+  #timerAt = 0;
+  #disappearingFetch?: { sock: WASocket; result: Promise<number | undefined> };
+  /** Own username read once per link, shared by startup and the account RPC. */
+  #usernameFetch?: { sock: WASocket; result: Promise<string | null> };
   #statusPrivacy?: proto.SyncActionValue.IStatusPrivacyAction;
   #statusContacts = new Set<string>();
   #statusConnection = 0;
@@ -1017,6 +1027,9 @@ export class WhatsApp {
       markOnlineOnConnect: false,
       emitOwnEvents: true,
       syncFullHistory: false,
+      // Startup queries are coordinated by this bridge in #startup; letting
+      // Baileys run them too duplicated the blocklist and privacy reads.
+      fireInitQueries: false,
       recentMessageCache: undefined,
       cachedGroupMetadata: async jid => this.#groups.get(jid),
       getMessage: async key => this.#scopedRaw(key.remoteJid, key.id)?.message ?? undefined,
@@ -1041,6 +1054,12 @@ export class WhatsApp {
     this.#statusPrivacy = undefined;
     this.#statusContacts.clear();
     this.#statusConnection++;
+    this.#privacy = undefined;
+    this.#privacyFetch = undefined;
+    this.#timerSock = undefined;
+    this.#timerAt = 0;
+    this.#disappearingFetch = undefined;
+    this.#usernameFetch = undefined;
     if (sock.user?.id) this.#me = sock.user.id;
     // A real Baileys socket can carry calls. Minimal stand-ins in tests may not.
     const capable = sock as unknown as { setCallStanzaHandler?: unknown; signalRepository?: { lidMapping?: unknown }; ws?: unknown };
@@ -1150,9 +1169,15 @@ export class WhatsApp {
         if (previewsDisabled !== undefined) {
           this.#emit({ event: 'linkPreviewsDisabled', disabled: previewsDisabled });
         }
+        this.#privacy = undefined;
+        this.#privacyFetch = undefined;
+        this.#timerSock = undefined;
+        this.#timerAt = 0;
+        this.#disappearingFetch = undefined;
+        this.#usernameFetch = undefined;
         this.#refreshNames(sock).catch(e => log('warn', 'refreshing names', e));
         this.#loadGroups(sock).catch(e => log('warn', 'loading groups', e));
-        this.#fetchBlocklist(sock).catch(e => log('warn', 'loading blocked contacts', e));
+        this.#startup(sock).catch(e => log('warn', 'loading startup settings', e));
         this.#backfill().catch(e => log('warn', 'reading stored messages', e));
         this.#backfillExpiry(sock).catch(e => log('warn', 'recovering message expiry', e));
         this.#backfillMotion(sock).catch(e => log('warn', 'recovering motion photos', e));
@@ -1167,6 +1192,12 @@ export class WhatsApp {
         this.#presence.clear();
         this.#presenceSent.clear();
         this.#watchedAt.clear();
+        this.#privacy = undefined;
+        this.#privacyFetch = undefined;
+        this.#timerSock = undefined;
+        this.#timerAt = 0;
+        this.#disappearingFetch = undefined;
+        this.#usernameFetch = undefined;
         const err = u.lastDisconnect?.error as (Error & { output?: { statusCode?: number } }) | undefined;
         const code = err?.output?.statusCode;
         if (code === DisconnectReason.restartRequired) return;
@@ -1453,6 +1484,13 @@ export class WhatsApp {
           }
         });
       });
+      rawWs.on('CB:success', node => {
+        if (this.#sock !== sock) return;
+        // WAWebHandleSuccess applies the account's display name before open.
+        const name = typeof node.attrs?.display_name === 'string' ? node.attrs.display_name.trim() : '';
+        const me = sock.authState?.creds?.me;
+        if (name && me && me.name !== name) me.name = name;
+      });
       rawWs.on('CB:ack,class:message', ({ attrs }) => {
         if (this.#sock !== sock) return;
         const failure = attrs?.error ? sendRefused(attrs.error) : undefined;
@@ -1581,14 +1619,130 @@ export class WhatsApp {
   }
 
   /**
+   * The user-visible part of WhatsApp Web's startup sync: ask once for app
+   * properties, privacy, default disappearing timer and the authoritative
+   * blocklist. Each helper shares an in-flight read with the account RPC.
+   */
+  async #startup(sock: WASocket) {
+    const warn = (what: string) => (e: unknown) => log('warn', what, e);
+    await Promise.all([
+      this.#syncAbProps(sock).catch(warn('reading app properties')),
+      this.#loadPrivacy(sock, 0).catch(warn('loading privacy settings')),
+      this.#loadDisappearingMode(sock, 0).catch(warn('loading disappearing timer')),
+      this.#fetchBlocklist(sock).catch(warn('loading blocked contacts')),
+    ]);
+  }
+
+  /** AB props (`abt`) sync, mirroring Baileys' fetchProps and WhatsApp Web. */
+  async #syncAbProps(sock: WASocket): Promise<void> {
+    const hash = sock.authState?.creds?.lastPropHash;
+    const result = await sock.query({
+      tag: 'iq',
+      attrs: { to: S_WHATSAPP_NET, xmlns: 'abt', type: 'get' },
+      content: [{ tag: 'props', attrs: { protocol: '1', ...(hash ? { hash } : {}) } }],
+    });
+    if (this.#sock !== sock || sock.getStatus() !== 'open') return;
+    const snapshot = parseAbProps(result);
+    if (!snapshot) return;
+    if (sock.serverProps) Object.assign(sock.serverProps, snapshot.serverProps);
+    if (snapshot.hash && sock.authState?.creds) {
+      sock.authState.creds.lastPropHash = snapshot.hash;
+      sock.ev.emit('creds.update', sock.authState.creds);
+    }
+  }
+
+  /**
+   * Privacy settings are cached for three seconds like WhatsApp Web's account
+   * sync. The first read uses the socket cache; an expired cache refreshes
+   * from the server instead of trusting Baileys' per-connection snapshot.
+   */
+  async #loadPrivacy(sock: WASocket, maxAgeMs: number): Promise<Record<string, string>> {
+    if (maxAgeMs > 0 && this.#privacy?.sock === sock && Date.now() - this.#privacy.at < maxAgeMs) {
+      return this.#privacy.values;
+    }
+    if (this.#privacyFetch?.sock === sock) return this.#privacyFetch.result;
+    const refresh = this.#privacy?.sock === sock;
+    const requestedAt = Date.now();
+    let pending!: Promise<Record<string, string>>;
+    const request = sock.fetchPrivacySettings(refresh).then(raw => Object.fromEntries(
+      Object.entries(raw ?? {}).filter((entry): entry is [string, string] => typeof entry[1] === 'string'),
+    ));
+    const result = request.then(values => {
+      if (this.#sock === sock && sock.getStatus() === 'open' && this.#privacyFetch?.result === pending) {
+        this.#privacy = { sock, values, at: requestedAt };
+      }
+      return values;
+    }).finally(() => {
+      if (this.#privacyFetch?.result === pending) this.#privacyFetch = undefined;
+    });
+    pending = result;
+    this.#privacyFetch = { sock, result };
+    return result;
+  }
+
+  /** WhatsApp Web's direct `disappearing_mode` query for the account default. */
+  async #loadDisappearingMode(sock: WASocket, maxAgeMs: number): Promise<number | undefined> {
+    if (maxAgeMs > 0 && this.#timerSock === sock && Date.now() - this.#timerAt < maxAgeMs) {
+      return this.#timer;
+    }
+    if (this.#disappearingFetch?.sock === sock) return this.#disappearingFetch.result;
+    const requestedAt = Date.now();
+    let pending!: Promise<number | undefined>;
+    const request = Promise.resolve().then(async () => {
+      if (typeof sock.query !== 'function') throw new Error('disappearing mode query unavailable');
+      return sock.query({
+        tag: 'iq',
+        attrs: { to: S_WHATSAPP_NET, xmlns: 'disappearing_mode', type: 'get' },
+      });
+    }).then(result => {
+      const duration = parseDisappearingMode(result);
+      if (duration !== undefined && this.#sock === sock && sock.getStatus() === 'open'
+          && this.#disappearingFetch?.result === pending) {
+        this.#timer = duration;
+        this.#timerSock = sock;
+        this.#timerAt = requestedAt;
+      }
+      return duration;
+    });
+    const result = request.finally(() => {
+      if (this.#disappearingFetch?.result === pending) this.#disappearingFetch = undefined;
+    });
+    pending = result;
+    this.#disappearingFetch = { sock, result };
+    return result;
+  }
+
+  /** Own username is fetched once per link; later updates arrive through sync. */
+  async #loadUsername(sock: WASocket): Promise<string | null> {
+    if (sock.user?.username !== undefined) return sock.user.username || null;
+    if (this.#usernameFetch?.sock === sock) return this.#usernameFetch.result;
+    if (this.#store.isDone('username-v1')) return null;
+    let pending!: Promise<string | null>;
+    const request = sock.getUsername().then(({ username }) => {
+      if (this.#sock === sock) this.#store.setDone('username-v1');
+      return typeof username === 'string' && username ? username : null;
+    });
+    const result = request.finally(() => {
+      if (this.#usernameFetch?.result === pending) this.#usernameFetch = undefined;
+    });
+    pending = result;
+    this.#usernameFetch = { sock, result };
+    return result;
+  }
+
+  /**
    * Once per account: reads the saved address book again. Older versions let
    * the masked numbers in WhatsApp's history (+91······18) replace it.
    */
   async #refreshNames(sock: WASocket) {
     const current = () => this.#sock === sock && sock.getStatus() === 'open';
     if (!sock.user?.username) {
-      const { username } = await sock.getUsername();
-      if (username && current()) this.#announce(sock);
+      try {
+        const username = await this.#loadUsername(sock);
+        if (username && current()) this.#announce(sock);
+      } catch (e) {
+        log('warn', 'reading own username', e);
+      }
     }
     if (!current() || this.#store.isDone('names')) return;
     const names = new Map<string, string>();
@@ -1748,6 +1902,12 @@ export class WhatsApp {
     this.#business.clear();
     this.#invalidating.clear();
     this.#timer = 0;
+    this.#privacy = undefined;
+    this.#privacyFetch = undefined;
+    this.#timerSock = undefined;
+    this.#timerAt = 0;
+    this.#disappearingFetch = undefined;
+    this.#usernameFetch = undefined;
     const photos = this.#resetProfilePhotos();
     const done = (async () => {
       await calls?.destroy().catch(e => log('warn', 'closing calls', e));
@@ -1816,7 +1976,7 @@ export class WhatsApp {
     const own = () => new Set([this.id(self), this.id(sock.user?.id ?? self), this.id(sock.user?.lid ?? self)]);
     // Use the latest settings after preparing media. The privacy IQ's `status`
     // field governs About; only the synced statusPrivacy action names this audience.
-    const blocked = await sock.fetchBlocklist();
+    const blocked = await this.#fetchBlocklist(sock);
     this.#checkStatusSocket(sock, connection);
     if (!Array.isArray(blocked)) throw new Error('offline');
     const exclusions = new Set(blocked.map(jid => typeof jid === 'string' ? this.id(jid) : ''));
@@ -3042,17 +3202,19 @@ export class WhatsApp {
     // Each is worth showing without the others.
     const or = async <T>(what: Promise<T>, instead: T) => what.catch(e => { log('warn', 'reading account', e); return instead; });
     const [privacy, about, timer, handle] = await Promise.all([
-      s.fetchPrivacySettings(true),
+      this.#loadPrivacy(s, 3_000),
       or(this.#about(s, me), ''),
-      or(s.fetchDisappearingDuration(me), undefined),
-      // Baileys keeps it up to date from then on, and WhatsApp limits how often it can be asked.
-      s.user?.username !== undefined ? s.user.username : or(s.getUsername().then(u => u.username), null),
+      or(this.#loadDisappearingMode(s, 3_000), undefined),
+      or(this.#loadUsername(s), null),
     ]);
-    const seconds = (timer?.[0] as { disappearing_mode?: { duration?: unknown } } | undefined)?.disappearing_mode?.duration;
-    if (timer) this.#timer = Number(seconds) || 0;
+    if (timer !== undefined) {
+      this.#timer = timer;
+      this.#timerSock = s;
+      this.#timerAt = Date.now();
+    }
     return {
       name: s.user?.name ?? '', username: handle ?? null, about, timer: this.#timer,
-      privacy: Object.fromEntries(Object.entries(privacy).filter((e): e is [string, string] => typeof e[1] === 'string')),
+      privacy,
     };
   }
 
@@ -3064,12 +3226,19 @@ export class WhatsApp {
     };
     if (!Object.hasOwn(set, name)) throw new Error('unknown privacy setting');
     await set[name]!(value as never);
+    if (this.#privacy?.sock === s) {
+      this.#privacy.values[name] = value;
+      this.#privacy.at = Date.now();
+    }
     return null;
   }
 
   async setTimer({ seconds }: P<'setTimer'>): R<'setTimer'> {
-    await this.#live().updateDefaultDisappearingMode(seconds);
+    const s = this.#live();
+    await s.updateDefaultDisappearingMode(seconds);
     this.#timer = seconds;
+    this.#timerSock = s;
+    this.#timerAt = Date.now();
     return null;
   }
 

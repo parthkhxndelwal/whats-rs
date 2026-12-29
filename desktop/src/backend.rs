@@ -1639,6 +1639,11 @@ pub enum Command {
     },
     /// Ask GitHub whether a newer release exists.
     CheckForUpdates,
+    /// Fetch structured changelog notes for an offered release.
+    FetchUpdateNotes {
+        from: String,
+        to: String,
+    },
     InspectUpdate,
     DownloadUpdate {
         release: crate::updates::Release,
@@ -2153,6 +2158,10 @@ pub enum Event {
     /// A check for a newer release than this build ended: the release if
     /// there is one, or why GitHub could not be asked.
     UpdateChecked(Result<Option<crate::updates::Release>, String>),
+    UpdateNotes {
+        version: String,
+        result: Result<Vec<crate::updates::ReleaseNotes>, String>,
+    },
     UpdateSupport(Result<crate::updates::Installation, String>),
     UpdateProgress {
         received: u64,

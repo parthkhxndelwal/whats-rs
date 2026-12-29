@@ -1122,6 +1122,20 @@ pub fn tray_template_rgba(size: usize) -> Vec<u8> {
     rgba
 }
 
+/// The logo in white, to be tinted: its whole rounded square, or only the
+/// two `bubbles` on it.
+pub fn logo_mask_rgba(size: usize, bubbles: bool) -> Vec<u8> {
+    let mut rgba = app_icon_rgba(size);
+    let without = bubbles.then(|| tray_template_rgba(size));
+    for (index, pixel) in rgba.as_chunks_mut::<4>().0.iter_mut().enumerate() {
+        pixel[..3].fill(255);
+        if let Some(without) = &without {
+            pixel[3] -= without[index * 4 + 3].min(pixel[3]);
+        }
+    }
+    rgba
+}
+
 /// The largest count the tray icon spells out; more reads "9+".
 const TRAY_BADGE_MAX: u32 = 9;
 
@@ -1896,6 +1910,16 @@ mod tests {
         assert_eq!(pixel(16, 16), [0x10, 0x35, 0x29, 255]);
         assert_eq!(pixel(12, 10), [0xfa, 0xfa, 0xfa, 255]);
         assert_eq!(pixel(18, 21), [0x21, 0xc0, 0x63, 255]);
+    }
+
+    #[test]
+    fn the_watermark_draws_the_square_and_its_bubbles_apart() {
+        let alpha = |bubbles: bool, x: usize, y: usize| {
+            super::logo_mask_rgba(32, bubbles)[(y * 32 + x) * 4 + 3]
+        };
+        for (x, y, square, bubble) in [(0, 0, 0, 0), (16, 16, 255, 0), (12, 10, 255, 255), (18, 21, 255, 255)] {
+            assert_eq!((alpha(false, x, y), alpha(true, x, y)), (square, bubble), "{x},{y}");
+        }
     }
 
     #[test]

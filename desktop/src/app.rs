@@ -1081,6 +1081,14 @@ pub struct App {
     pub update_download: crate::updates::DownloadState,
     pub update_support: Option<Result<crate::updates::Installation, String>>,
     update_inspecting: bool,
+    /// Structured release notes for the offered version, shared with the dialog.
+    pub update_notes: Option<Result<Vec<crate::updates::ReleaseNotes>, String>>,
+    pub update_notes_version: Option<String>,
+    pub(crate) update_notes_loading: bool,
+    /// "Install when idle" waits for calls, recordings and the camera to end,
+    /// then gives the reader a short countdown before handing off.
+    pub update_idle_install: bool,
+    pub(crate) update_idle_deadline: Option<Instant>,
     /// Whether to scroll the conversation to its newest message.
     pub scroll_to_bottom: bool,
     /// One-shot: an explicit jump (Ctrl+End, or the return-to-bottom button)
@@ -1696,6 +1704,10 @@ const TRAY_WAIT: Duration = Duration::from_secs(30);
 /// How long changed settings wait before they are saved, so a burst of
 /// changes is written once.
 const SETTINGS_SAVE_DELAY: Duration = Duration::from_secs(2);
+
+/// How long an idle-install countdown waits before restarting into a
+/// downloaded update while no call, recording or camera is running.
+const UPDATE_IDLE_GRACE: Duration = Duration::from_secs(5);
 
 /// How long a new message's desktop notification waits for a read receipt
 /// from the phone or another linked device before ringing here.
@@ -2354,6 +2366,11 @@ impl App {
             update_download: Default::default(),
             update_support: None,
             update_inspecting: false,
+            update_notes: None,
+            update_notes_version: None,
+            update_notes_loading: false,
+            update_idle_install: false,
+            update_idle_deadline: None,
             scroll_to_bottom: true,
             scroll_to_bottom_forced: false,
             scroll_page: None,
@@ -3067,11 +3084,16 @@ impl App {
             .iter()
             .map(|pending| pending.due)
             .min();
-        [tray_wait, settings, pending_notifications]
-            .into_iter()
-            .flatten()
-            .min()
-            .map(|due| due.saturating_duration_since(now))
+        [
+            tray_wait,
+            settings,
+            pending_notifications,
+            self.update_idle_deadline,
+        ]
+        .into_iter()
+        .flatten()
+        .min()
+        .map(|due| due.saturating_duration_since(now))
     }
 
     /// Ends a hidden start's wait for a panel: a panel showing the tray item
@@ -4388,14 +4410,26 @@ impl App {
 
     /// Resolves message mentions for markup.
     pub fn mention_list(&self, message: &Message) -> Vec<crate::markup::Mention> {
-        message
-            .mentions
+        self.named_mentions(&message.mentions)
+    }
+
+    fn named_mentions(&self, mentions: &[crate::model::MentionRef]) -> Vec<crate::markup::Mention> {
+        mentions
             .iter()
             .map(|mention| crate::markup::Mention {
                 user: mention.user.clone(),
                 name: self.mention_name(&mention.id),
             })
             .collect()
+    }
+
+    /// Plain text of a chat's last message, or part of it, with its mentions
+    /// named as the message itself names them, privacy ids included.
+    pub fn last_message_text(&self, text: &str, last: &crate::model::LastMessage) -> String {
+        self.resolve_mention_tokens(&crate::markup::plain(
+            text,
+            &self.named_mentions(&last.mentions),
+        ))
     }
 
     /// Resolves `@user` tokens in previews without mention metadata.
@@ -4919,10 +4953,7 @@ impl App {
                 .collect();
             for chat in listed {
                 let preview = chat.last.as_ref().map(|last| {
-                    let text = crate::markup::plain(
-                        &self.resolve_mention_tokens(&last.full_in(locale)),
-                        &[],
-                    );
+                    let text = self.last_message_text(&last.full_in(locale), last);
                     let text = text.split_whitespace().collect::<Vec<_>>().join(" ");
                     if chat.is_group() && !last.from_me {
                         let sender =
@@ -7037,17 +7068,27 @@ impl App {
             Event::UpdateChecked(Ok(found)) => {
                 self.update_check = crate::updates::CheckState::Checked;
                 if let Some(release) = found {
-                    if self.update.as_ref() != Some(&release) {
+                    let changed = self.update.as_ref() != Some(&release);
+                    if changed {
+                        self.update_idle_install = false;
+                        self.update_idle_deadline = None;
                         self.toast(
                             crate::i18n::gettext(self.locale, "whats-rs {} is available")
                                 .replace("{}", &release.version),
                         );
                     }
                     self.update = Some(release);
+                    self.request_update_notes();
                 }
             }
             Event::UpdateChecked(Err(error)) => {
                 self.update_check = crate::updates::CheckState::Failed(error);
+            }
+            Event::UpdateNotes { version, result } => {
+                if self.update_notes_version.as_deref() == Some(version.as_str()) {
+                    self.update_notes_loading = false;
+                    self.update_notes = Some(result);
+                }
             }
             Event::UpdateSupport(result) => {
                 self.update_support = Some(result);
@@ -7060,8 +7101,20 @@ impl App {
             }
             Event::UpdateDownloaded(result) => {
                 self.update_download = match result {
-                    Ok(prepared) => crate::updates::DownloadState::Ready(prepared),
-                    Err(error) => crate::updates::DownloadState::Failed(error),
+                    Ok(prepared) => {
+                        if let Some(release) = &self.update {
+                            self.toast(
+                                crate::i18n::gettext(self.locale, "whats-rs {} is ready to restart")
+                                    .replace("{}", &release.version),
+                            );
+                        }
+                        crate::updates::DownloadState::Ready(prepared)
+                    }
+                    Err(error) => {
+                        self.update_idle_install = false;
+                        self.update_idle_deadline = None;
+                        crate::updates::DownloadState::Failed(error)
+                    }
                 };
             }
             Event::UpdateInstalling(result) => match result {
@@ -9731,6 +9784,7 @@ impl App {
             self.check_for_updates(now);
         }
         self.maybe_download_update();
+        self.tick_idle_update(ctx, now);
         if self.settings_dirty && self.last_settings_save.elapsed() > SETTINGS_SAVE_DELAY {
             self.save_settings();
         }
@@ -9832,6 +9886,78 @@ impl App {
                 release,
                 source: crate::updates::Source::github(),
             });
+        }
+    }
+
+    /// Fetch the structured changelog for the offered version once; failures
+    /// leave the dialog with its version, date and release link.
+    fn request_update_notes(&mut self) {
+        let Some(release) = self.update.as_ref() else {
+            return;
+        };
+        if self.update_notes_version.as_deref() == Some(release.version.as_str()) {
+            return;
+        }
+        self.update_notes_version = Some(release.version.clone());
+        self.update_notes = None;
+        self.update_notes_loading = true;
+        self.backend.send(Command::FetchUpdateNotes {
+            from: env!("CARGO_PKG_VERSION").to_owned(),
+            to: release.version.clone(),
+        });
+    }
+
+    /// Nothing the reader is doing would be interrupted by a restart.
+    fn update_idle_allowed(&self) -> bool {
+        self.call.is_none() && self.recording.is_none() && self.camera.is_none()
+    }
+
+    fn cancel_idle_update(&mut self) {
+        self.update_idle_install = false;
+        self.update_idle_deadline = None;
+    }
+
+    fn install_ready_update(&mut self) {
+        if crate::updates::ENABLED
+            && matches!(
+                self.update_download,
+                crate::updates::DownloadState::Ready(_)
+            )
+        {
+            self.cancel_idle_update();
+            let crate::updates::DownloadState::Ready(prepared) = std::mem::replace(
+                &mut self.update_download,
+                crate::updates::DownloadState::Installing,
+            ) else {
+                unreachable!()
+            };
+            self.backend.send(Command::InstallUpdate {
+                prepared,
+                arguments: Vec::new(),
+            });
+        }
+    }
+
+    /// Advance the "Install when idle" countdown; waits while a call, recording
+    /// or the camera is active.
+    fn tick_idle_update(&mut self, ctx: &egui::Context, now: Instant) {
+        if !self.update_idle_install
+            || !matches!(self.update_download, crate::updates::DownloadState::Ready(_))
+        {
+            self.update_idle_deadline = None;
+            return;
+        }
+        if !self.update_idle_allowed() {
+            self.update_idle_deadline = None;
+            return;
+        }
+        let deadline = *self
+            .update_idle_deadline
+            .get_or_insert_with(|| now + UPDATE_IDLE_GRACE);
+        if now >= deadline {
+            self.install_ready_update();
+        } else {
+            ctx.request_repaint_after(deadline.saturating_duration_since(now));
         }
     }
 
@@ -13009,29 +13135,24 @@ impl App {
             }
             Action::ShowUpdate => {
                 self.show_update = crate::updates::ENABLED && self.update.is_some();
+                self.request_update_notes();
                 self.inspect_update();
             }
             Action::CloseUpdate => self.show_update = false,
             Action::DownloadUpdate => self.download_update(),
-            Action::InstallUpdate => {
+            Action::InstallUpdate => self.install_ready_update(),
+            Action::QueueIdleInstallUpdate => {
                 if crate::updates::ENABLED
                     && matches!(
                         self.update_download,
                         crate::updates::DownloadState::Ready(_)
                     )
                 {
-                    let crate::updates::DownloadState::Ready(prepared) = std::mem::replace(
-                        &mut self.update_download,
-                        crate::updates::DownloadState::Installing,
-                    ) else {
-                        unreachable!()
-                    };
-                    self.backend.send(Command::InstallUpdate {
-                        prepared,
-                        arguments: Vec::new(),
-                    });
+                    self.update_idle_install = true;
+                    self.update_idle_deadline = None;
                 }
             }
+            Action::CancelIdleInstallUpdate => self.cancel_idle_update(),
             Action::SetTheme(choice) => {
                 self.settings.theme = choice;
                 self.settings.custom_theme = None;
@@ -26180,6 +26301,10 @@ mod tests {
         app.apply(Action::ShowUpdate, &ctx);
         assert!(app.show_update);
         assert!(app.update_inspecting);
+        assert!(matches!(
+            commands.try_recv(),
+            Ok(Command::FetchUpdateNotes { to, .. }) if to == "99.0.0"
+        ));
         assert!(matches!(commands.try_recv(), Ok(Command::InspectUpdate)));
         app.update_support = Some(Ok(installation.clone()));
         app.apply(Action::CheckForUpdates, &ctx);
@@ -26196,6 +26321,10 @@ mod tests {
         ));
         app.update_download =
             DownloadState::Ready(Box::new(Prepared::sample(installation, "99.0.0")));
+        app.apply(Action::QueueIdleInstallUpdate, &ctx);
+        assert!(app.update_idle_install);
+        app.apply(Action::CancelIdleInstallUpdate, &ctx);
+        assert!(!app.update_idle_install);
         app.apply(Action::InstallUpdate, &ctx);
         assert!(matches!(
             app.update_download,
@@ -36731,6 +36860,25 @@ mod name_tests {
             app.resolve_mention_tokens("palestra oggi? @15550001111 e @1 ?"),
             "palestra oggi? @Rowan e @1 ?",
             "a short number is not a mention"
+        );
+        // A chat's last message may name someone by privacy id only.
+        let last = crate::model::LastMessage {
+            mentions: vec![crate::model::MentionRef {
+                user: "271790000000001".into(),
+                id: "15550001111@s.whatsapp.net".into(),
+            }],
+            from_me: false,
+            sender: "1@s.whatsapp.net".into(),
+            sender_name: None,
+            summary: "@271790000000001 can you share it?".into(),
+            full: "@271790000000001 can you share it?".into(),
+            labelled: false,
+            missed_call: false,
+            status: crate::model::Delivery::Read,
+        };
+        assert_eq!(
+            app.last_message_text(&last.full, &last),
+            "@Rowan can you share it?"
         );
         let message = Message {
             id: "m".into(),

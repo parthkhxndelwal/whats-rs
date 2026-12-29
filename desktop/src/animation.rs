@@ -491,15 +491,27 @@ pub fn can_play_video() -> bool {
     true
 }
 
+/// A media tool that comes beside whats-rs. On macOS also Homebrew's: an app
+/// opened from Finder doesn't get the shell's PATH.
+pub(crate) fn media_tool(name: &str) -> Option<PathBuf> {
+    let exe = std::env::current_exe().ok();
+    let beside = exe
+        .iter()
+        .filter_map(|exe| Some(exe.parent()?.join("media")));
+    let homebrew = ["/opt/homebrew/bin", "/usr/local/bin"]
+        .into_iter()
+        .filter(|_| cfg!(target_os = "macos"))
+        .map(PathBuf::from);
+    beside
+        .chain(homebrew)
+        .map(|folder| folder.join(format!("{name}{}", std::env::consts::EXE_SUFFIX)))
+        .find(|tool| tool.is_file())
+}
+
 /// The `ffmpeg` that comes beside whats-rs, else the one on the PATH.
 fn ffmpeg() -> Command {
-    let bundled = std::env::current_exe().ok().and_then(|exe| {
-        let name = format!("ffmpeg{}", std::env::consts::EXE_SUFFIX);
-        let tool = exe.parent()?.join("media").join(name);
-        tool.is_file().then_some(tool)
-    });
     #[allow(unused_mut)]
-    let mut command = Command::new(bundled.unwrap_or_else(|| "ffmpeg".into()));
+    let mut command = Command::new(media_tool("ffmpeg").unwrap_or_else(|| "ffmpeg".into()));
     #[cfg(windows)]
     {
         use std::os::windows::process::CommandExt as _;

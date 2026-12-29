@@ -629,6 +629,7 @@ pub fn populate(app: &mut App) {
             .messages
             .last()
             .map(|last| crate::model::LastMessage {
+                mentions: Vec::new(),
                 labelled: last.content.labelled(),
                 missed_call: last.content.is_missed_call(),
                 from_me: last.from_me,
@@ -1035,6 +1036,7 @@ pub fn populate(app: &mut App) {
                         chat.id.clone(),
                         last.timestamp,
                         crate::model::LastMessage {
+                            mentions: Vec::new(),
                             labelled: last.content.labelled(),
                             missed_call: last.content.is_missed_call(),
                             from_me: last.from_me,
@@ -1135,6 +1137,7 @@ fn long_document_names_sample(app: &mut App) {
     if let Some(chat) = app.chats.iter_mut().find(|chat| chat.id == id) {
         chat.last_activity = last.timestamp;
         chat.last = Some(crate::model::LastMessage {
+            mentions: Vec::new(),
             labelled: last.content.labelled(),
             missed_call: last.content.is_missed_call(),
             from_me: last.from_me,
@@ -1369,6 +1372,7 @@ fn media_reply_sample(app: &mut App, only_kind: Option<&str>) {
         let last = rows.last().unwrap();
         chat.last_activity = last.timestamp;
         chat.last = Some(crate::model::LastMessage {
+            mentions: Vec::new(),
             labelled: last.content.labelled(),
             missed_call: last.content.is_missed_call(),
             from_me: last.from_me,
@@ -1614,6 +1618,7 @@ fn meta_ai_sample(app: &mut App) {
     let mut chat = Chat::new(id.into(), "Meta AI".into());
     chat.last_activity = now;
     chat.last = Some(crate::model::LastMessage {
+        mentions: Vec::new(),
         labelled: reply.content.labelled(),
         missed_call: false,
         from_me: false,
@@ -1747,6 +1752,7 @@ fn interactive_sample(app: &mut App, with_image: bool) {
         let last = messages.last().unwrap();
         chat.last_activity = last.timestamp;
         chat.last = Some(crate::model::LastMessage {
+            mentions: Vec::new(),
             labelled: last.content.labelled(),
             missed_call: last.content.is_missed_call(),
             from_me: last.from_me,
@@ -3402,6 +3408,7 @@ pub fn apply_flags(app: &mut App, page: Option<&str>) {
                 let mut chat = Chat::new(ME.into(), "You".into());
                 chat.last_activity = now;
                 chat.last = messages.last().map(|last| crate::model::LastMessage {
+                    mentions: Vec::new(),
                     labelled: last.content.labelled(),
                     missed_call: last.content.is_missed_call(),
                     from_me: true,
@@ -4320,6 +4327,7 @@ pub fn apply_flags(app: &mut App, page: Option<&str>) {
                                 None => (chat.id.clone(), None),
                             };
                             chat.last = Some(crate::model::LastMessage {
+                                mentions: Vec::new(),
                                 labelled: false,
                                 missed_call: false,
                                 from_me: false,
@@ -4462,6 +4470,7 @@ pub fn apply_flags(app: &mut App, page: Option<&str>) {
                 let mut chat = Chat::new(ME.into(), "You".into());
                 chat.last_activity = now;
                 chat.last = messages.last().map(|last| crate::model::LastMessage {
+                    mentions: Vec::new(),
                     labelled: last.content.labelled(),
                     missed_call: last.content.is_missed_call(),
                     from_me: true,
@@ -13931,6 +13940,7 @@ mod tests {
         for chat in app.chats.iter_mut() {
             if chat.id == group || chat.id == typing {
                 chat.last = Some(crate::model::LastMessage {
+                    mentions: Vec::new(),
                     labelled: false,
                     missed_call: false,
                     from_me: false,
@@ -13942,6 +13952,7 @@ mod tests {
                 });
             } else if chat.id == direct {
                 chat.last = Some(crate::model::LastMessage {
+                    mentions: Vec::new(),
                     labelled: false,
                     missed_call: false,
                     from_me: false,
@@ -14077,6 +14088,7 @@ mod tests {
         for (chat, full) in [(SAMPLES[2].id, english), (SAMPLES[3].id, hebrew)] {
             let chat = app.chats.iter_mut().find(|row| row.id == chat).unwrap();
             chat.last = Some(crate::model::LastMessage {
+                mentions: Vec::new(),
                 labelled: false,
                 missed_call: false,
                 from_me: false,

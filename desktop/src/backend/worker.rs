@@ -10108,6 +10108,12 @@ impl Worker {
                 });
                 self.emit(Event::InviteJoined { target, result });
             }
+            Command::FetchUpdateNotes { to, .. } => {
+                self.emit(Event::UpdateNotes {
+                    version: to,
+                    result: Err(crate::updates::DISABLED.into()),
+                });
+            }
             Command::InspectUpdate => {
                 self.emit(Event::UpdateSupport(Err(crate::updates::DISABLED.into())));
             }

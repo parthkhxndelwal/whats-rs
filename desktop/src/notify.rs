@@ -600,11 +600,11 @@ fn deliver(
             App::new(PREVIEW_APP_ID, PREVIEW_DISPLAY_NAME)
                 .desktop_entry(PREVIEW_NAME)
                 .icon(PREVIEW_NAME)
-                // whats-rs's green, the theme's accent, behind the logo on
-                // Windows toasts, so Windows 11's dark theme leaves it as drawn.
+                // The logo's own pine behind it on Windows toasts, so it fills
+                // the tile and Windows 11's dark theme leaves it as drawn.
                 .logo(
-                    include_bytes!("../packaging/macos/icon-1024.png"),
-                    [0x00, 0xa8, 0x84],
+                    include_bytes!("../../crates/dak/assets/icon.png"),
+                    [0x10, 0x35, 0x29],
                 ),
         )
     }) {

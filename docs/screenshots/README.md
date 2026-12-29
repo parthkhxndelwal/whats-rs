@@ -1,18 +1,16 @@
-# Desktop demo scenes
+# Screenshots
 
-`hikes.png` and `camera.png` are 1900 × 1000 frames from the desktop renderer. The fixture uses an isolated temporary database. Names, conversations and presence are fictional. The images come from [Pexels](https://www.pexels.com/license/).
+These pictures come from the desktop app's offline demo: made-up chats, no account and no network. The pictures in them are CC0 or public domain, listed in [the demo's sources](../../desktop/assets/demo/SOURCES.md).
 
-To reproduce the scenes from the repository root in PowerShell:
+To take them again from `desktop/`:
 
 ```powershell
-New-Item -ItemType Directory -Force target/demo | Out-Null
-$env:DEMO_IMAGES = (Resolve-Path target/demo).Path
-$env:BENCH_PNG = (Resolve-Path docs/screenshots).Path
-foreach ($id in 1366919,774909,220453,415829,2379004,1239291,1681010,1181686,91227,614810,733872) {
-    $url = "https://images.pexels.com/photos/$id/pexels-photo-$id.jpeg?auto=compress&cs=tinysrgb&w=192&h=192&fit=crop"
-    Invoke-WebRequest $url -OutFile "$env:DEMO_IMAGES/$id.jpg"
+$env:DAK_DATA = "$env:TEMP\whats-rs-shots"
+cargo build --locked --features demo --bin whats-rs
+$shots = [ordered]@{ 'chat-dark' = 'chat'; 'chat-light' = 'chat,light'; 'search' = 'search' }
+foreach ($name in $shots.Keys) {
+    .\target\debug\whats-rs.exe --demo --demo-titlebar --demo-page $shots[$name] --demo-size 1300x780 --demo-shot "..\docs\screenshots\$name.png"
 }
-cargo test --locked --lib readme_demo -- --ignored
 ```
 
-Only the rendered frames belong in this directory. The downloaded portraits stay under `target/`.
+Never add a screenshot of a real chat, contact, phone number or QR code.

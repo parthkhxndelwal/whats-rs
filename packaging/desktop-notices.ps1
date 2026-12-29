@@ -34,7 +34,7 @@ if (-not $RepositoryRoot) {
 $RepositoryRoot = [System.IO.Path]::GetFullPath($RepositoryRoot)
 
 if (-not $OutputDirectory) {
-    $OutputDirectory = Join-Path $RepositoryRoot 'target\desktop-notices'
+    $OutputDirectory = Join-Path $RepositoryRoot 'target/desktop-notices'
 }
 $OutputDirectory = [System.IO.Path]::GetFullPath($OutputDirectory)
 
@@ -79,7 +79,7 @@ foreach ($file in Get-ChildItem -LiteralPath $licenseDirectory -File -Recurse) {
     $files.Add($relative)
 }
 
-$desktopAssets = Join-Path $RepositoryRoot 'desktop\assets'
+$desktopAssets = Join-Path $RepositoryRoot 'desktop/assets'
 if (-not (Test-Path -LiteralPath $desktopAssets -PathType Container)) {
     throw 'Desktop assets directory is missing: desktop/assets'
 }

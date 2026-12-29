@@ -389,6 +389,8 @@ pub struct LastMessage {
     /// The whole message behind `summary`, every line of it: the chat row
     /// shows it in a tooltip when the one-line preview cannot.
     pub full: String,
+    /// The people the message mentions, to name them in the preview.
+    pub mentions: Vec<MentionRef>,
     /// Whether `summary` and `full` start with a content label such as
     /// "Photo" rather than the message's own text.
     pub labelled: bool,
@@ -4577,6 +4579,8 @@ pub enum Action {
     CloseUpdate,
     DownloadUpdate,
     InstallUpdate,
+    QueueIdleInstallUpdate,
+    CancelIdleInstallUpdate,
     SetTheme(crate::settings::ThemeChoice),
     /// Draws the interface in the platform's font or in the bundled Inter.
     SetFont(crate::settings::FontChoice),
@@ -5875,6 +5879,7 @@ mod tests {
         );
         // A text message that reads like the label is the sender's words.
         let words = LastMessage {
+            mentions: Vec::new(),
             from_me: false,
             missed_call: false,
             sender: "1@s.whatsapp.net".into(),
@@ -5910,6 +5915,7 @@ mod tests {
         // A quote archived before `labelled` was kept still translates.
         assert_eq!(quote(None).summary_in(Locale::Spanish), "Foto: look");
         let last = |labelled| LastMessage {
+            mentions: Vec::new(),
             from_me: false,
             sender: String::new(),
             sender_name: None,

@@ -424,14 +424,7 @@ fn message(row: &Value) -> Option<Message> {
         quoted: quote(&row["quote"]),
         reactions: Vec::new(),
         edited: false,
-        mentions: rows(row, "mentions")
-            .filter_map(|mention| {
-                Some(MentionRef {
-                    id: nonempty(mention, "id")?.to_owned(),
-                    user: nonempty(mention, "user")?.to_owned(),
-                })
-            })
-            .collect(),
+        mentions: mention_refs(row),
         forwarded: row["forwarded"].as_u64().is_some_and(|count| count > 0),
         thumbnail: (!matches!(kind, "viewOnce" | "deleted"))
             .then(|| bytes(row, "thumb"))
@@ -622,6 +615,17 @@ fn link(row: &Value) -> Option<LinkPreview> {
     })
 }
 
+fn mention_refs(row: &Value) -> Vec<MentionRef> {
+    rows(row, "mentions")
+        .filter_map(|mention| {
+            Some(MentionRef {
+                id: nonempty(mention, "id")?.to_owned(),
+                user: nonempty(mention, "user")?.to_owned(),
+            })
+        })
+        .collect()
+}
+
 fn quote(row: &Value) -> Option<Quoted> {
     Some(Quoted {
         chat: None,
@@ -630,12 +634,13 @@ fn quote(row: &Value) -> Option<Quoted> {
         sender_name: None,
         summary: string(row, "text")?.to_owned(),
         labelled: None,
-        mentions: Vec::new(),
+        mentions: mention_refs(row),
     })
 }
 
 fn last_message(message: &Message) -> LastMessage {
     LastMessage {
+        mentions: message.mentions.clone(),
         from_me: message.from_me,
         sender: message.sender.clone(),
         sender_name: message.sender_name.clone(),

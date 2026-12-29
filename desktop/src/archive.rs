@@ -289,7 +289,7 @@ const CHAT_COLUMNS: &str =
                     c.info_locked, c.group_admin, c.group_description, c.voice_speed,
                     c.group_settings, c.parent_group_jid,
                     (c.is_parent_group != 0 OR EXISTS(SELECT 1 FROM communities cm WHERE cm.id = c.id)),
-                    c.is_default_sub_group";
+                    c.is_default_sub_group, m.mentions AS last_mentions";
 
 /// The indexes `Archive::unread_mention` reads. They name columns that
 /// `MIGRATIONS` adds, so they are created after it.
@@ -320,49 +320,6 @@ const SHARED_KIND: &str = r#"CASE substr(content, 1, 14)
         OR content LIKE '%https://%'
         OR content LIKE '%www.%' THEN 'link' END
 END"#;
-
-/// Set once the ids of earlier previews have been renamed.
-const ENTRY_IDS_ADOPTED: &str = "entry_ids_adopted";
-
-/// Call entries and timer notices carry ids this app makes up. Previews before
-/// the rename started them with `zapfast-`; left alone, those rows would count
-/// as unread messages and calls would show twice.
-fn adopt_entry_ids(connection: &Connection) -> Result<()> {
-    let done: bool = connection.query_row(
-        "SELECT EXISTS(SELECT 1 FROM meta WHERE key = ?1)",
-        [ENTRY_IDS_ADOPTED],
-        |row| row.get(0),
-    )?;
-    if done {
-        return Ok(());
-    }
-    let batch = Batch::begin(connection)?;
-    for (table, column) in [
-        ("messages", "id"),
-        ("messages", "chat"),
-        ("cleared_calls", "id"),
-        ("cleared_calls", "chat"),
-        ("message_removals", "id"),
-        ("message_removals", "chat"),
-        ("pending_message_removals", "id"),
-        ("pending_message_removals", "chat"),
-        ("stars", "id"),
-        ("stars", "chat"),
-        ("message_pins", "id"),
-        ("message_pins", "chat"),
-        ("chats", "id"),
-    ] {
-        connection.execute_batch(&format!(
-            "UPDATE OR IGNORE {table} SET {column} = 'whats-rs-' || substr({column}, 9)
-             WHERE {column} LIKE 'zapfast-call-%' OR {column} LIKE 'zapfast-timer-%';"
-        ))?;
-    }
-    connection.execute(
-        "INSERT OR REPLACE INTO meta (key, value) VALUES (?1, '1')",
-        [ENTRY_IDS_ADOPTED],
-    )?;
-    batch.commit()
-}
 
 /// Creates the index `Archive::media_docs_links` reads, so opening the info
 /// panel does not parse every message of a long chat.
@@ -524,6 +481,10 @@ fn chat_from_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<Chat> {
                 what: "unreadable".into(),
             });
             Some(LastMessage {
+                mentions: row
+                    .get::<_, Option<String>>("last_mentions")?
+                    .and_then(|mentions| serde_json::from_str(&mentions).ok())
+                    .unwrap_or_default(),
                 labelled: content.labelled(),
                 missed_call: content.is_missed_call(),
                 from_me: row.get(8)?,
@@ -830,7 +791,6 @@ impl Archive {
         connection.execute_batch(broadcast_lists::INDEX)?;
         connection.execute_batch(UNREAD_MENTION_INDEXES)?;
         create_shared_index(&connection)?;
-        adopt_entry_ids(&connection)?;
         favorites::adopt_local_marks(&connection)?;
         Self::prune_receipts(&connection)?;
         Ok(Self { connection })
@@ -2385,7 +2345,32 @@ impl Archive {
             })?;
         let mut messages: Vec<Message> = rows.collect::<Result<_>>()?;
         messages.reverse();
+        self.name_quoted_mentions(&mut messages)?;
         Ok(messages)
+    }
+
+    /// Gives a quote kept without its mentions those of the message it quotes,
+    /// so it names people instead of showing their privacy ids.
+    fn name_quoted_mentions(&self, messages: &mut [Message]) -> Result<()> {
+        let mut statement = self
+            .connection
+            .prepare_cached("SELECT mentions FROM messages WHERE chat = ?1 AND id = ?2")?;
+        for message in messages {
+            let Some(quoted) = &mut message.quoted else {
+                continue;
+            };
+            if !quoted.mentions.is_empty() || !quoted.summary.contains('@') {
+                continue;
+            }
+            let chat = quoted.chat.as_deref().unwrap_or(&message.chat);
+            let stored: Option<String> = statement
+                .query_row(params![chat, quoted.id], |row| row.get(0))
+                .optional()?;
+            quoted.mentions = stored
+                .and_then(|mentions| serde_json::from_str(&mentions).ok())
+                .unwrap_or_default();
+        }
+        Ok(())
     }
 
     /// Searches one chat, optionally inside a Unix-second range (`from`
@@ -2547,7 +2532,9 @@ impl Archive {
                 })
             },
         )?;
-        rows.collect()
+        let mut messages: Vec<Message> = rows.collect::<Result<_>>()?;
+        self.name_quoted_mentions(&mut messages)?;
+        Ok(messages)
     }
 
     /// Returns downloaded stickers we sent (`from_me`) or received, newest
@@ -4127,41 +4114,6 @@ pub(crate) mod tests {
             rows.extend(table_rows);
         }
         rows
-    }
-
-    #[test]
-    fn entries_from_before_the_rename_keep_their_kind() {
-        let archive = Archive::in_memory().unwrap();
-        let run = |sql: &str| archive.connection.execute_batch(sql).unwrap();
-        run("DELETE FROM meta WHERE key = 'entry_ids_adopted';
-             INSERT INTO messages (chat, id, sender, from_me, timestamp, content) VALUES
-                ('a', 'zapfast-call-1', 'a', 0, 1, '{}'),
-                ('a', 'zapfast-timer-1', 'a', 0, 2, '{}'),
-                ('zapfast-call-link', 'zapfast-call-2', 'a', 0, 3, '{}'),
-                ('a', 'zapfastx', 'a', 0, 4, '{}');
-             INSERT INTO cleared_calls (chat, id) VALUES ('a', 'zapfast-call-9');");
-        adopt_entry_ids(&archive.connection).unwrap();
-        let rows: Vec<String> = archive
-            .connection
-            .prepare("SELECT chat || '/' || id FROM messages UNION ALL SELECT chat || '/' || id FROM cleared_calls ORDER BY 1")
-            .unwrap()
-            .query_map([], |row| row.get(0))
-            .unwrap()
-            .collect::<Result<_>>()
-            .unwrap();
-        assert_eq!(
-            rows,
-            [
-                "a/whats-rs-call-1",
-                "a/whats-rs-call-9",
-                "a/whats-rs-timer-1",
-                "a/zapfastx",
-                "whats-rs-call-link/whats-rs-call-2",
-            ]
-        );
-        assert!("whats-rs-call-1".starts_with(crate::model::CALL_ENTRY_PREFIX));
-        assert!("whats-rs-timer-1".starts_with(crate::model::TIMER_NOTICE_PREFIX));
-        assert_eq!(crate::model::CALL_LINK_CHAT, "whats-rs-call-link");
     }
 
     #[test]
@@ -6806,6 +6758,41 @@ pub(crate) mod tests {
             archive.upsert_chat(&history).unwrap();
             assert!(!archive.chat(phone).unwrap().unwrap().archived);
         }
+    }
+
+    #[test]
+    fn previews_and_quotes_carry_who_the_message_mentions() {
+        let archive = Archive::in_memory().expect("opens");
+        let chat = "1@g.us";
+        archive.ensure_chat(chat, "Group").expect("chat");
+        let named = vec![crate::model::MentionRef {
+            user: "271790000000001".into(),
+            id: "2@s.whatsapp.net".into(),
+        }];
+        let mut original = message(chat, "m1", 100, false);
+        original.mentions = named.clone();
+        archive.insert_message(&original, None).expect("insert");
+        assert_eq!(
+            archive.chat(chat).unwrap().unwrap().last.unwrap().mentions,
+            named
+        );
+        let mut reply = message(chat, "m2", 200, true);
+        reply.quoted = Some(crate::model::Quoted {
+            chat: None,
+            id: "m1".into(),
+            sender: "3@s.whatsapp.net".into(),
+            sender_name: None,
+            summary: "@271790000000001 can you share it?".into(),
+            labelled: Some(false),
+            mentions: Vec::new(),
+        });
+        archive.insert_message(&reply, None).expect("insert");
+        let quoted = |messages: Vec<Message>| messages.last().unwrap().quoted.clone().unwrap();
+        assert_eq!(quoted(archive.messages(chat, None, 9).unwrap()).mentions, named);
+        assert_eq!(
+            quoted(archive.messages_range(chat, 0, (i64::MAX, ""), 9).unwrap()).mentions,
+            named
+        );
     }
 
     #[test]

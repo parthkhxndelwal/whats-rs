@@ -2,8 +2,8 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
-    <key>CFBundleName</key><string>whats-rs Preview</string>
-    <key>CFBundleDisplayName</key><string>whats-rs Preview</string>
+    <key>CFBundleName</key><string>whats-rs</string>
+    <key>CFBundleDisplayName</key><string>whats-rs</string>
     <key>CFBundleIdentifier</key><string>dev.whats-rs.preview</string>
     <key>CFBundleExecutable</key><string>whats-rs</string>
     <key>CFBundleIconFile</key><string>whats-rs</string>
@@ -18,6 +18,6 @@
     <key>NSSupportsAutomaticGraphicsSwitching</key><true/>
     <key>NSMicrophoneUsageDescription</key><string>whats-rs uses the microphone for calls and for the voice messages you choose to send.</string>
     <key>NSCameraUsageDescription</key><string>whats-rs uses the camera for the video calls you make and answer, and for the photos you take to send.</string>
-    <key>NSHumanReadableCopyright</key><string>© 2026 Parth Khandelwal. Portions © 2026 Carmine Paolino. Not affiliated with WhatsApp or Meta.</string>
+    <key>NSHumanReadableCopyright</key><string>© 2026 Parth Khandelwal. Not affiliated with WhatsApp or Meta.</string>
 </dict>
 </plist>

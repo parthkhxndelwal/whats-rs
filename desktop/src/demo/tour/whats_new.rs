@@ -136,6 +136,7 @@ fn videos(app: &mut App) {
     {
         chat.last_activity = row.timestamp;
         chat.last = Some(crate::model::LastMessage {
+            mentions: Vec::new(),
             labelled: row.content.labelled(),
             missed_call: false,
             from_me: row.from_me,

@@ -9680,8 +9680,12 @@ fn mentions_named(
 }
 
 fn quote_mentions(view: &View<'_>, quoted: &crate::model::Quoted) -> Vec<markup::Mention> {
-    quoted
-        .mentions
+    // A reply just written may not list them yet; its original does.
+    let mentions = match (view.quoted)(quoted) {
+        Some(original) if quoted.mentions.is_empty() => &original.mentions,
+        _ => &quoted.mentions,
+    };
+    mentions
         .iter()
         .map(|mention| markup::Mention {
             user: mention.user.clone(),

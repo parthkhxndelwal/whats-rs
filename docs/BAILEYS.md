@@ -16,6 +16,10 @@ The [7.3.1 release](https://baileys.wiki/release-notes/v7-3-1) is the current np
 
 `packaging/build-preview-bridge.ps1` builds an isolated candidate from upstream [cf8c754](https://github.com/WhiskeySockets/Baileys/commit/cf8c754135a4269d8e6b1438271685dc6ca113b4). It fetches the commit, verifies the source tree hash, bundles `packages/baileys/src/index.ts` with the bridge's installed external dependencies in a scratch copy, runs the bridge checks and tests, and writes `BAILEYS-PREVIEW.txt`. The pinned npm 7.3.1 bridge passed **275** synthetic bridge tests after the null-quote, HTTP 403 media-retry and profile-photo host fixes; the same script builds and tests the candidate. An offline `chatModificationToAppPatch` probe returned `index[2]` of `'0'` with `keepStarred: true` and `'1'` with `false`. No live clear was sent. The candidate does not replace the npm pin; release packaging uses it via explicit `-AllowCandidateBridge` (or `-LocalSmokeOnly` for local QA), and it was not live-tested.
 
+## Startup API alignment (2026-12-29)
+
+The bridge disables Baileys' automatic startup queries (`fireInitQueries: false`) and runs one coalesced startup wave on open: AB props (`abt` props with the saved hash), privacy settings (three-second cache shared with the `account` RPC), the direct `disappearing_mode` query, the authoritative blocklist, and a once-per-link own-username read. `<success>` `display_name` is applied before the open event. This removes the duplicate blocklist/privacy reads and aligns the user-visible startup intent with official WhatsApp Web (passive prekeys, `passive active`, key digest, media hosts, startup account settings, and single blocklist fetch are covered). The comparison, remaining Baileys/MEX/app-state/group-query gaps, and synthetic test evidence are in [WhatsApp Web startup API behavior and whats-rs parity](whatsapp-web-startup.md). No paired-device verification is recorded.
+
 ## Integration checks
 
 - [Session management](https://baileys.wiki/authentication/session-management): keep one socket per local profile; persist `creds.update` via the SQLite auth store and close the store after the socket.

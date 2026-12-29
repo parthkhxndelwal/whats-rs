@@ -43,7 +43,7 @@ it.
 
 | Component | Where in this repository | License | License text |
 |---|---|---|---|
-| ZapFast sources (partial upstream import) | `desktop/` | MIT, Copyright (c) 2026 Carmine Paolino | [`desktop/LICENSE`](desktop/LICENSE) |
+| ZapFast sources (partial import, commit `3e8b8629f231a0fcf161ad3fec517b315b9c02c4`) | `desktop/` | MIT, Copyright (c) 2026 Carmine Paolino | [`desktop/LICENSE`](desktop/LICENSE) |
 | Notification sounds (`receive.wav`, `alert.wav`) and generator (`generate.py`) | `desktop/assets/sounds/` | MIT, Copyright (c) 2026 Parth Khandelwal — original whats-rs effects, not upstream ZapFast or Pidgin | [`LICENSE`](LICENSE) (root MIT) and [`desktop/assets/sounds/README.md`](desktop/assets/sounds/README.md) |
 | Unicode CLDR 49 emoji keywords (`keywords-en.tsv`) | `desktop/assets/emoji/` | Unicode License, version 3 | [`desktop/THIRD-PARTY-NOTICES.md`](desktop/THIRD-PARTY-NOTICES.md) (full text) |
 | Material Symbols, Copyright Google LLC | `desktop/assets/icons/` (which symbol each file is: [`README.md`](desktop/assets/icons/README.md)) | Apache License 2.0 | [`desktop/assets/icons/APACHE-2.0.txt`](desktop/assets/icons/APACHE-2.0.txt) |
