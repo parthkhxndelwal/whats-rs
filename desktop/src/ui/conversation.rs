@@ -2270,7 +2270,8 @@ fn composer(app: &mut App, ui: &mut egui::Ui, chat: &Chat, review_send: Option<b
             },
                     );
                 });
-            theme::focus_outline(ui, id, pill.response.rect, f32::from(COMPOSER_RADIUS));
+            // The field looks the same while typing: its caret shows the focus.
+            theme::focus_outline(ui, id, Rect::NOTHING, 0.0);
             ui.ctx()
                 .data_mut(|data| data.insert_temp(composer_pill_id(), pill.response.rect));
             if (send_key || send_click)

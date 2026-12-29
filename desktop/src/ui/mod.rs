@@ -531,7 +531,7 @@ fn focus_ring(app: &App, ctx: &egui::Context) {
         return;
     };
     // Keep text fields visibly active even when reached by clicking or
-    // a shortcut. A caret alone is easy to lose in a large conversation.
+    // a shortcut. The message field opts out with an empty outline.
     let custom = ctx
         .data(|data| data.get_temp::<theme::FocusOutline>(response.id.with("focus-outline")))
         .filter(|outline| outline.frame == ctx.cumulative_frame_nr());

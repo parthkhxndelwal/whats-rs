@@ -8826,20 +8826,13 @@ mod tests {
         render(&mut app, &ctx);
         let chat = app.open_chat.clone().unwrap();
         let list = crate::ui::conversation::messages_list_id(&chat);
-        // At rest the composer has focus, and its own ring; the list has
+        // At rest the composer has focus, without a ring; the list has
         // neither.
         assert_eq!(
             ctx.memory(|memory| memory.focused()),
             Some(egui::Id::unique("composer-text"))
         );
-        let at_rest = ring(&ctx);
-        assert!(
-            app.conversations[&chat]
-                .messages
-                .iter()
-                .all(|message| bubble_rect(&ctx, &chat, &message.id) != at_rest),
-            "no message is ringed at rest"
-        );
+        assert_eq!(ring(&ctx), None, "nothing is ringed at rest");
         // Focus without keyboard navigation draws nothing.
         ctx.memory_mut(|memory| memory.request_focus(list));
         render(&mut app, &ctx);
@@ -29424,7 +29417,7 @@ mod tests {
 
     /// A theme's `focus` colour draws the ring without touching its accent.
     #[test]
-    fn the_composer_ring_uses_the_theme_focus_colour() {
+    fn the_focus_ring_uses_the_theme_focus_colour() {
         let mut app = app();
         let focus = egui::Color32::from_rgb(0x3c, 0x3c, 0x3c);
         let palette: crate::theme::Palette =
@@ -29439,8 +29432,9 @@ mod tests {
         render(&mut app, &ctx);
         ctx.memory_mut(|memory| memory.request_focus(egui::Id::unique("composer-text")));
         frame_sized(&mut app, &ctx, 780.0, Vec::new());
+        frame_sized(&mut app, &ctx, 780.0, tab());
         let shapes = frame_sized(&mut app, &ctx, 780.0, Vec::new());
-        let outline = ring(&ctx).expect("the focused composer is outlined");
+        let outline = ring(&ctx).expect("the button after the composer is outlined");
         let strokes: Vec<_> = shapes
             .iter()
             .filter_map(|shape| match &shape.shape {
@@ -29458,7 +29452,7 @@ mod tests {
     }
 
     #[test]
-    fn composer_focus_uses_the_whole_field_and_tab_uses_a_circular_record_ring() {
+    fn the_composer_has_no_focus_ring_and_tab_uses_a_circular_record_ring() {
         let mut app = app();
         app.settings.show_shortcut_hints = true;
         let ctx = egui::Context::default();
@@ -29467,23 +29461,13 @@ mod tests {
         let input = egui::Id::unique("composer-text");
         ctx.memory_mut(|memory| memory.request_focus(input));
         frame_sized(&mut app, &ctx, 780.0, Vec::new());
-        let field = ctx
-            .data(|data| data.get_temp::<crate::theme::FocusOutline>(input.with("focus-outline")))
-            .unwrap();
-        let text = ctx.read_response(input).unwrap();
-        assert!(field.rect.contains_rect(text.rect));
-        assert!(field.rect.width() > text.rect.width());
-        assert_eq!(
-            ring(&ctx),
-            Some(field.rect),
-            "input focus outlines the composer's rounded field"
-        );
-        assert_eq!(
-            ctx.data(
-                |data| data.get_temp::<egui::LayerId>(crate::ui::focus_ring_id().with("layer"))
-            ),
-            Some(text.layer_id)
-        );
+        assert_eq!(ring(&ctx), None, "a focused composer looks as at rest");
+        frame_sized(&mut app, &ctx, 780.0, vec![egui::Event::Text("hi".into())]);
+        frame_sized(&mut app, &ctx, 780.0, Vec::new());
+        assert_eq!(app.composer, "hi");
+        assert_eq!(ring(&ctx), None, "nor does typing outline it");
+        app.composer.clear();
+        frame_sized(&mut app, &ctx, 780.0, Vec::new());
         frame_sized(&mut app, &ctx, 780.0, tab());
         frame_sized(&mut app, &ctx, 780.0, Vec::new());
         let focused = ctx.memory(|memory| memory.focused()).unwrap();
@@ -29502,7 +29486,7 @@ mod tests {
             if let Some(id) = ctx.memory(|memory| memory.focused()) {
                 let response = ctx.read_response(id).expect("focused target is rendered");
                 assert!(
-                    ring(&ctx).is_some(),
+                    id == input || ring(&ctx).is_some(),
                     "missing outline for {id:?}: {:?}",
                     response.rect
                 );
@@ -30897,7 +30881,12 @@ mod tests {
         ctx: &egui::Context,
         shapes: &[egui::epaint::ClippedShape],
     ) {
-        let rect = ring(ctx).expect("a visible focus border at every stop");
+        // The message field shows focus by its caret alone.
+        if ctx.memory(|memory| memory.has_focus(crate::ui::conversation::composer_id())) {
+            assert_eq!(ring(ctx), None, "the message field is never outlined");
+            return;
+        }
+        let rect = ring(ctx).expect("a visible focus border at every other stop");
         let outline = ctx.memory(|memory| memory.focused()).and_then(|id| {
             ctx.data(|data| data.get_temp::<crate::theme::FocusOutline>(id.with("focus-outline")))
         });

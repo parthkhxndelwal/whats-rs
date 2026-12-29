@@ -23,7 +23,7 @@ A theme is a small JSON file. Open the folder from Settings with **Open themes f
 | --- | --- |
 | Window | `window`, `panel`, `surface`, `surface_hover`, `surface_active`, `outline`, `overlay`, `shadow` |
 | Text | `text`, `secondary`, `dim`, `link` |
-| Accents | `accent`, `accent_hover`, `on_accent`, `danger`, `warning` |
+| Accents | `accent`, `accent_hover`, `on_accent`, `focus`, `danger`, `warning` |
 | Chat | `chat`, `bubble_in`, `bubble_out`, `read` |
 
 `whats-rs reload-themes` makes a running app read the folder again.
