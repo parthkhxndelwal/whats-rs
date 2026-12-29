@@ -4577,6 +4577,8 @@ pub enum Action {
     CloseUpdate,
     DownloadUpdate,
     InstallUpdate,
+    QueueIdleInstallUpdate,
+    CancelIdleInstallUpdate,
     SetTheme(crate::settings::ThemeChoice),
     /// Draws the interface in the platform's font or in the bundled Inter.
     SetFont(crate::settings::FontChoice),

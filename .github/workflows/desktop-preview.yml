@@ -8,8 +8,11 @@ on:
       - 'desktop/**'
       - 'bridge/**'
       - 'packaging/**'
+      - 'changelog/**'
+      - 'scripts/**'
       - 'docs/desktop-licenses/**'
       - '.github/workflows/desktop-preview.yml'
+      - '.github/workflows/desktop-release.yml'
   workflow_dispatch:
 
 permissions:
@@ -62,6 +65,14 @@ jobs:
           if (-not $active.StartsWith($channel, [System.StringComparison]::Ordinal)) {
             throw "Rust toolchain mismatch: expected $channel from desktop/rust-toolchain.toml, got '$active'."
           }
+
+      - name: Check changelog and release tooling
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $true
+          node scripts/changelog/build.mjs --check
+          node --test scripts/changelog/lib.test.mjs scripts/release/release-tools.test.mjs
 
       - name: Check, build and test baseline bridge
         working-directory: bridge

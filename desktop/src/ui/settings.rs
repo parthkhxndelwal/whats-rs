@@ -889,7 +889,7 @@ fn sections(app: &App) -> Vec<Section> {
             translated(locale, "Check for updates"),
             translated(
                 locale,
-                "Asks GitHub once a day, sending only the whats-rs version.",
+                "Checks for new stable releases once a day, sending only the whats-rs version.",
             ),
             |settings| &mut settings.check_for_updates,
         );
@@ -913,7 +913,7 @@ fn sections(app: &App) -> Vec<Section> {
             translated(locale, "Download updates automatically"),
             translated(
                 locale,
-                "You still choose when to restart. Package managers and Flatpak update whats-rs themselves.",
+                "Downloads signed updates in the background. You still choose when to restart. Package managers and Flatpak update whats-rs themselves.",
             ),
             |settings| &mut settings.download_updates_automatically,
         );
@@ -2666,7 +2666,7 @@ mod tests {
 
     fn window(locale: Locale) -> Section {
         let mut window = Section::new(translated(locale, "Notifications"));
-        window.toggle("Check for updates", "Ask GitHub once a day.", |settings| {
+        window.toggle("Check for updates", "Checks for new stable releases once a day.", |settings| {
             &mut settings.check_for_updates
         });
         let (title, description) = sound_text(locale, false);
@@ -2693,7 +2693,7 @@ mod tests {
             rows("SOUND"),
             ["Message sound", "Play sounds for group messages"]
         );
-        assert_eq!(rows("github"), ["Check for updates"]);
+        assert_eq!(rows("stable"), ["Check for updates"]);
         assert!(rows("proxy").is_empty(), "an empty section is left out");
         // German folds its umlauts, so "tone" finds "Töne".
         let german = |query| titles(window(Locale::German), &Filter::new(query));

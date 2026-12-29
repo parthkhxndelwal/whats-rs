@@ -30,7 +30,7 @@ $ErrorActionPreference = 'Stop'
 $PSNativeCommandUseErrorActionPreference = $true
 
 if ($Version -notmatch '^([0-9]+)\.([0-9]+)\.([0-9]+)(?:-[0-9A-Za-z][0-9A-Za-z.-]*)?$') {
-    throw "Invalid release version '$Version'; expected a desktop/Cargo.toml version without a leading v (for example 0.23.0-beta.1)."
+    throw "Invalid release version '$Version'; expected a desktop/Cargo.toml version without a leading v (for example 1.0.0)."
 }
 $numericVersion = "$($Matches[1]).$($Matches[2]).$($Matches[3]).0"
 

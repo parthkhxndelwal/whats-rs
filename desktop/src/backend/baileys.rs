@@ -2000,6 +2000,10 @@ fn reject_command(
         // utilities::command answers these before the reject path; keep the
         // fallback consistent with the same disabled wording if it is reached.
         CheckForUpdates => ui.emit(Event::UpdateChecked(Err(crate::updates::DISABLED.into()))),
+        FetchUpdateNotes { to, .. } => ui.emit(Event::UpdateNotes {
+            version: to,
+            result: Err(crate::updates::DISABLED.into()),
+        }),
         InspectUpdate => ui.emit(Event::UpdateSupport(Err(crate::updates::DISABLED.into()))),
         DownloadUpdate { .. } => {
             ui.emit(Event::UpdateDownloaded(Err(crate::updates::DISABLED.into())))

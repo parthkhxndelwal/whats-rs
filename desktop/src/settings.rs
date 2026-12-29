@@ -541,9 +541,10 @@ pub struct Settings {
     /// The current proxy endpoint the reader agreed calls may bypass.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub remembered_call_proxy: Option<crate::proxy::CallProxyKey>,
-    /// Ask GitHub once a day whether a newer release exists.
+    /// Ask GitHub once a day whether a newer stable release exists.
     pub check_for_updates: bool,
-    /// Download verified updates in the background; restarting remains explicit.
+    /// Download verified updates in the background; restarting remains explicit
+    /// (immediately, or after a short countdown once nothing is running).
     pub download_updates_automatically: bool,
     /// Voice and audio playback speed multiplier.
     pub voice_speed: f32,
@@ -748,7 +749,7 @@ impl Default for Settings {
             proxy: String::new(),
             remembered_call_proxy: None,
             check_for_updates: true,
-            download_updates_automatically: false,
+            download_updates_automatically: true,
             save_contacts_to_phone: true,
             voice_speed: 1.0,
             pause_other_media: true,
@@ -1391,7 +1392,7 @@ mod tests {
         assert_eq!(parsed.theme, ThemeChoice::Light);
         assert!(parsed.enter_sends);
         assert!(parsed.check_for_updates);
-        assert!(!parsed.download_updates_automatically);
+        assert!(parsed.download_updates_automatically);
         assert!(parsed.show_wallpaper);
         assert_eq!(parsed.wallpaper_color, WallpaperColor::Theme);
         assert!(parsed.pause_other_media);

@@ -321,7 +321,7 @@ $licenseIdRequirements = [ordered]@{
 }
 
 $reviewNotes = @{
-    'whats-rs@0.23.0-beta.1' = 'First-party package under desktop/LICENSE (MIT, Copyright (c) 2026 Carmine Paolino); staged upstream ZapFast source, not a third-party crate.'
+    'whats-rs@1.0.0' = 'First-party package under desktop/LICENSE (MIT, Copyright (c) 2026 Carmine Paolino); staged upstream ZapFast source, not a third-party crate.'
     'sqlcipher-src@420.0.0+sqlcipher-4.20.0-sqlite-3.54.1-libtomcrypt-1.18.2' = 'Build dependency whose C sources are compiled into libsqlite3-sys and linked. Bundles SQLCipher 4.20.0 (BSD-3-Clause, sqlcipher/LICENSE-sqlcipher), libtomcrypt 1.18.2 (public domain/WTFPL, sqlcipher/LICENSE-libtomcrypt), and SQLite 3.54.1 (public-domain blessing in sqlite3.h). Metadata uses non-SPDX "blessing"; include all nested notices; legal review required.'
     'openssl-src@300.6.1+3.6.3' = 'Build dependency that builds bundled OpenSSL 3.6.3 (VERSION.dat) under Apache-2.0 (openssl/LICENSE.txt), linked through openssl-sys. Include crate MIT/Apache texts and bundled OpenSSL LICENSE.txt; review before release.'
     'openssl-sys@0.9.117' = 'Crate MIT; links OpenSSL built by openssl-src; include OpenSSL Apache-2.0 notice with bundle.'

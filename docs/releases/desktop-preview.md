@@ -15,6 +15,7 @@ All checks are local and synthetic; none contacted WhatsApp.
 - **Desktop preview:** `cargo test --locked --lib` in `desktop/` with isolated `DAK_DATA` passed **3,710** tests with **0 failures and 27 ignored**.
 - **Legacy client:** `cargo test --locked -p dak` passed **264** tests with **0 failures and 6 ignored**.
 - **Updater and signing tests:** `cargo test --locked --test update_flags` passed **3** tests; `node --test packaging/sign-update.test.mjs` passed **5** tests; and `./packaging/package-desktop-test.ps1` packaging tests passed.
+- **Release tooling:** `node scripts/changelog/build.mjs --check` passed and `node --test scripts/changelog/lib.test.mjs scripts/release/release-tools.test.mjs` passed **7** tests (including the `changelog/` feed that drives the in-app update dialog); the current desktop tree passes **3,719** lib tests with **27** ignored.
 - **Bridge send and media fixes:** a JSON `null` quote is treated as no quote; media downloads retry HTTP 403 once via `updateMediaMessage` and persist the refreshed raw message; profile-photo hosts allow `*.whatsapp.net` media subdomains while rejecting `a.whatsapp.net`, non-HTTPS URLs, credentials, ports and redirects.
 - **Production check:** desktop `cargo check` passed.
 - **Two-hour offline soak (prior fallback ZIP):** the earlier fallback local-smoke ZIP (SHA-256 `8cfad730…`) passed a two-hour offline soak: 7,201.7 s, 24 reconnects, peak 199.2 MiB, graceful shutdown and clean cleanup.
@@ -56,7 +57,7 @@ node --test packaging\sign-update.test.mjs
 # Local smoke-only ZIP (non-distributable; accepts candidate bridges and synthetic smoke-only artifacts):
 .\packaging\package-desktop.ps1 -BridgeDist .\target\bridge-<revision> -LocalSmokeOnly -OutputDirectory target\qa-preview
 # Versioned portable ZIP + per-user installer + checksums (requires Inno Setup 6.3+; see docs/release-process.md):
-.\packaging\assemble-desktop-release.ps1 -PackageZip dist\package\whats-rs-desktop-preview-windows-x64.zip -Version 0.23.0-beta.1 -OutputDirectory dist\release -RequireCandidateBridge
+.\packaging\assemble-desktop-release.ps1 -PackageZip dist\package\whats-rs-desktop-preview-windows-x64.zip -Version 1.0.0 -OutputDirectory dist\release -RequireCandidateBridge
 
 # Optional packaged smoke and soak in an interactive Windows desktop session
 $zip = 'target\qa-preview\whats-rs-desktop-preview-windows-x64-local-smoke-only.zip'

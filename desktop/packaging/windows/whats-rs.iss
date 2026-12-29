@@ -7,7 +7,7 @@
 ;
 ; Or invoke Inno Setup 6.3+ directly (all paths must be absolute):
 ;
-;   iscc /Qp /DVersion=0.23.0-beta.1 /DNumericVersion=0.23.0.0 ^
+;   iscc /Qp /DVersion=1.0.0 /DNumericVersion=1.0.0.0 ^
 ;        /DStageDir=C:\path\to\extracted-package ^
 ;        /DOutputDir=C:\path\to\output ^
 ;        /DIconFile=C:\path\to\repo\crates\dak\assets\icon.ico ^
@@ -19,7 +19,7 @@
 ; the separate whats-rs-preview profile and credential data on update/uninstall.
 
 #ifndef Version
-  #error Version must be defined on the ISCC command line (for example 0.23.0-beta.1)
+  #error Version must be defined on the ISCC command line (for example 1.0.0)
 #endif
 #ifndef NumericVersion
   #error NumericVersion must be defined on the ISCC command line (for example 0.23.0.0)

@@ -154,6 +154,13 @@ pub(super) fn command(w: &mut Worker<'_>, cmd: Command) -> crate::archive::Resul
                 ui.emit(Event::UpdateChecked(result));
             });
         }
+        Command::FetchUpdateNotes { from, to } => {
+            let ui = clone_ui(w);
+            tokio::task::spawn_blocking(move || {
+                let result = crate::updates::fetch_update_notes(&from, &to);
+                ui.emit(Event::UpdateNotes { version: to, result });
+            });
+        }
         Command::InspectUpdate => {
             let ui = clone_ui(w);
             tokio::task::spawn_blocking(move || {

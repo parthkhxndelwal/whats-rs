@@ -628,10 +628,16 @@ fn banner(app: &mut App, ui: &mut egui::Ui) {
         ),
         LinkStatus::Connected if crate::updates::ENABLED && update.is_some() => {
             let update = update.as_ref().expect("checked above");
+            let ready = matches!(app.update_download, crate::updates::DownloadState::Ready(_));
             (
-                Icon::Info,
-                crate::i18n::gettext(app.locale, "whats-rs {version} is available")
-                    .replace("{version}", &update.version),
+                if ready { Icon::Download } else { Icon::Info },
+                if ready {
+                    crate::i18n::gettext(app.locale, "whats-rs {version} is ready to restart")
+                        .replace("{version}", &update.version)
+                } else {
+                    crate::i18n::gettext(app.locale, "whats-rs {version} is available")
+                        .replace("{version}", &update.version)
+                },
                 palette.accent,
                 false,
                 Some(update.url.clone()),
@@ -703,7 +709,7 @@ fn banner(app: &mut App, ui: &mut egui::Ui) {
                             if theme::soft_button(
                                 ui,
                                 &palette,
-                                Some(Icon::ExternalLink),
+                                Some(Icon::Download),
                                 &crate::i18n::gettext(app.locale, "Update"),
                                 false,
                             )
