@@ -13,7 +13,6 @@ use crate::paths::{PREVIEW_APP_ID, PREVIEW_DISPLAY_NAME, PREVIEW_NAME, owns_desk
 use crate::settings::NotificationSound;
 
 #[cfg(not(test))]
-#[path = "../../shared/message_sound.rs"]
 mod message_sound;
 
 pub use fastframe_dock::Badge;
