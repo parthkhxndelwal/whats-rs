@@ -13,8 +13,8 @@ $env:DAK_DATA = Join-Path $env:TEMP ("whats-rs-dev-" + [guid]::NewGuid())
 cd bridge
 npm ci
 npm run build
-cd ..
-cargo run --locked -p dak
+cd ../desktop
+cargo run --locked
 ```
 
 Use synthetic data for tests. Use a spare account only when a test needs pairing. Never upload profile directories, pairing codes, private chat contents or screenshots with real contacts.
@@ -24,10 +24,10 @@ Use synthetic data for tests. Use a spare account only when a test needs pairing
 | Change | Entry points | Checks |
 | --- | --- | --- |
 | WhatsApp behavior | `bridge/src/wa.ts`, `bridge/src/convert.ts` | `npm run check`, `npm run build`, `npm test` from `bridge/` |
-| Bridge contract | `bridge/src/protocol.ts`, `crates/dak/src/protocol.rs` | Keep both sides in sync. Check older payloads and reconnects. |
-| Storage or engine | `crates/dak/src/store.rs`, `crates/dak/src/engine.rs` | `cargo test --locked` |
-| UI and input | `crates/dak/src/ui/` | `.\packaging\ui-regression.ps1 -Filter ui::` and [synthetic screenshots](docs/screenshots/README.md) for visual changes |
-| Packaging | `packaging/`, `crates/dak/src/bundle.rs` | `.\packaging\package.ps1`, `.\packaging\smoke.ps1`, `.\packaging\smoke.ps1 -Mcp` |
+| Bridge contract | `bridge/src/protocol.ts`, `desktop/src/backend/baileys/` | Keep both sides in sync. Check older payloads and reconnects. |
+| Storage or backend | `desktop/src/archive.rs`, `desktop/src/backend/` | `cargo test --locked --lib` from `desktop/` |
+| UI and input | `desktop/src/ui/` | `cargo test --locked --lib` from `desktop/` and [synthetic screenshots](docs/screenshots/README.md) for visual changes |
+| Packaging | `packaging/`, `desktop/packaging/` | `.\packaging\package-desktop-test.ps1`, `.\packaging\soak-desktop-preview.ps1 -FixtureOnly` |
 
 Use the pinned Baileys version and its [official docs](https://baileys.wiki/) when changing protocol behavior. See [bridge compatibility](docs/BAILEYS.md) and the [device checklist](docs/DESKTOP-V1.md).
 

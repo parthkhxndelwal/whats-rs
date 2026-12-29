@@ -603,7 +603,7 @@ fn deliver(
                 // The logo's own pine behind it on Windows toasts, so it fills
                 // the tile and Windows 11's dark theme leaves it as drawn.
                 .logo(
-                    include_bytes!("../../crates/dak/assets/icon.png"),
+                    include_bytes!("../assets/brand/icon.png"),
                     [0x10, 0x35, 0x29],
                 ),
         )

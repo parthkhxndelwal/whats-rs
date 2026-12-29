@@ -93,8 +93,7 @@ broken local links, broken heading anchors, or missing documentation/CI/licence/
 basics. The advisory findings were:
 
 - 137 `size` medium findings for source modules over 400 lines (for example
-  `desktop/src/calls.rs`, `desktop/src/model.rs`, `desktop/src/archive.rs`, and
-  `crates/dak/src/store.rs`).
+  `desktop/src/calls.rs`, `desktop/src/model.rs`, and `desktop/src/archive.rs`).
 - One `tests.mapping` medium finding listing 242 source files without same-named test
   files. RepoRelief v1.1.0 uses filename and directory heuristics only; it cannot see
   Rust inline `#[cfg(test)]` tests or bridge feature-level tests, so treat this as a

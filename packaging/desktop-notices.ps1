@@ -54,7 +54,7 @@ $required = @(
     'README.md',
     'THIRD_PARTY_NOTICES.md',
     'UPSTREAM.md',
-    'crates/dak/assets/fonts/OFL.txt',
+    'desktop/assets/fonts/Roboto-OFL.txt',
     'desktop/LICENSE',
     'desktop/assets/icons/APACHE-2.0.txt',
     'desktop/THIRD-PARTY-NOTICES.md',

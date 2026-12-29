@@ -48,7 +48,7 @@ install -m755 desktop/target/release/whats-rs "$stage/whats-rs"
 install -m755 "$(readlink -f "$(command -v node)")" "$stage/runtime/node"
 cp -r "$bridge" "$stage/bridge"
 install -m644 packaging/linux/whats-rs.desktop "$stage/whats-rs.desktop"
-install -m644 crates/dak/assets/icon.png "$stage/whats-rs.png"
+install -m644 desktop/assets/brand/icon.png "$stage/whats-rs.png"
 
 tar -C dist --owner=0 --group=0 -czf "$stage.tar.gz" "$name"
 echo "Built $stage.tar.gz ($(du -h "$stage.tar.gz" | cut -f1))"

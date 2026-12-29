@@ -1,4 +1,4 @@
-name: Windows
+name: Bridge
 on:
   push:
     branches: [main, ui]
@@ -9,7 +9,7 @@ permissions:
 jobs:
   verify:
     runs-on: windows-latest
-    timeout-minutes: 60
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4
         with:
@@ -29,16 +29,3 @@ jobs:
       - if: github.event_name == 'workflow_dispatch'
         run: npm run test:live
         working-directory: bridge
-      - run: cargo test --locked
-      - run: ./packaging/ui-regression.ps1
-      - run: ./packaging/package.ps1
-      - run: ./packaging/smoke.ps1
-      - run: ./packaging/smoke.ps1 -Mcp
-      - if: github.event_name != 'pull_request'
-        uses: actions/upload-artifact@v4
-        with:
-          name: whats-rs-windows-x64
-          path: |
-            dist/whats-rs.exe
-            dist/whats-rs.exe.sha256
-          if-no-files-found: error

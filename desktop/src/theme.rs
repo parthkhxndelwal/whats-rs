@@ -933,9 +933,9 @@ fn install_fonts(ctx: &egui::Context) {
 /// as whats-rs's design does; only bold text is bold.
 fn add_roboto(fonts: &mut egui::FontDefinitions) {
     use fastframe_fonts::Weight;
-    const REGULAR: &[u8] = include_bytes!("../../crates/dak/assets/fonts/Roboto-Regular.ttf");
-    const MEDIUM: &[u8] = include_bytes!("../../crates/dak/assets/fonts/Roboto-Medium.ttf");
-    const BOLD: &[u8] = include_bytes!("../../crates/dak/assets/fonts/Roboto-Bold.ttf");
+    const REGULAR: &[u8] = include_bytes!("../assets/fonts/Roboto-Regular.ttf");
+    const MEDIUM: &[u8] = include_bytes!("../assets/fonts/Roboto-Medium.ttf");
+    const BOLD: &[u8] = include_bytes!("../assets/fonts/Roboto-Bold.ttf");
     for weight in Weight::ALL {
         let (name, bytes) = match weight {
             Weight::Regular => ("whats-rs-roboto-regular", REGULAR),

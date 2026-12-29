@@ -8,13 +8,13 @@ The product is **whats-rs**. Everything we write uses that name and nobody else'
 
 ## Icon
 
-The whats-rs mark is two speech bubbles on a pine square: [`crates/dak/assets/icon.svg`](../crates/dak/assets/icon.svg). Every other copy is drawn from it:
+The whats-rs mark is two speech bubbles on a pine square: [`desktop/assets/brand/icon.svg`](../desktop/assets/brand/icon.svg). Every other copy is drawn from it:
 
 | Where | File |
 | --- | --- |
-| Window, taskbar, tray, empty chat | `crates/dak/assets/icon.svg` |
-| Notifications, macOS Dock | `crates/dak/assets/icon.png` |
-| Windows executable and installer | `crates/dak/assets/icon.ico`, `desktop/packaging/windows/whats-rs.ico` |
+| Window, taskbar, tray, empty chat | `desktop/assets/brand/icon.svg` |
+| Notifications, macOS Dock | `desktop/assets/brand/icon.png` |
+| Windows executable and installer | `desktop/assets/brand/icon.ico`, `desktop/packaging/windows/whats-rs.ico` |
 | macOS app | `desktop/packaging/macos/icon-1024.png` |
 
 Change them together, and do not use another app's icon, even as a placeholder.

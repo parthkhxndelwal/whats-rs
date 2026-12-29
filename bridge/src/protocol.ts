@@ -2,7 +2,7 @@
  * The contract between the Rust app and the bridge: one JSON object per line
  * over stdio. Nothing here may mention Baileys types. Bump PROTOCOL_VERSION
  * only for a change an older app could not read; adding optional fields is not
- * such a change. The Rust mirror is crates/dak/src/protocol.rs.
+ * such a change. The Rust side is desktop/src/backend/baileys/.
  */
 export const PROTOCOL_VERSION = 1;
 /** Reserved entry in `mentions`: the composer explicitly selected Everyone. Never a JID. */

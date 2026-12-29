@@ -1,5 +1,8 @@
 # Performance measurements
 
+> These numbers are from the first client (`1.0.0-rc`), which was removed after
+> 1.0.0. They do not describe the current app.
+
 whats-rs is built to stay light. These are real measurements from the
 standalone Windows executable, not estimates.
 

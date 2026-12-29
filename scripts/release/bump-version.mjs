@@ -2,9 +2,6 @@
 // Bump the desktop product version and keep its lockfile entry in step.
 //
 //   node scripts/release/bump-version.mjs 1.0.0
-//
-// Legacy `crates/dak` keeps its historical 1.0.0-rc.* version; the new
-// desktop app in `desktop/` is the release product.
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';

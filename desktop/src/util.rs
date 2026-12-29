@@ -1052,7 +1052,7 @@ pub fn hue(seed: &str) -> f32 {
 }
 
 /// The whats-rs mark shared with the classic client.
-const MARK: &[u8] = include_bytes!("../../crates/dak/assets/icon.svg");
+const MARK: &[u8] = include_bytes!("../assets/brand/icon.svg");
 
 /// Rasterizes the logo to straight-alpha RGBA.
 pub fn app_icon_rgba(size: usize) -> Vec<u8> {
@@ -1564,7 +1564,7 @@ mod tests {
         // tray that asks for the themed icon then draws a missing-icon
         // marker (#396).
         let svg = std::str::from_utf8(MARK).expect("the icon is UTF-8");
-        assert!(!svg.contains("<filter"), "crates/dak/assets/icon.svg");
+        assert!(!svg.contains("<filter"), "assets/brand/icon.svg");
     }
 
     #[test]

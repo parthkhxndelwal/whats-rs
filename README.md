@@ -1,5 +1,5 @@
 <div align="center">
-  <img src="crates/dak/assets/icon.svg" width="88" alt="">
+  <img src="desktop/assets/brand/icon.svg" width="88" alt="">
   <h1>whats-rs</h1>
   <p><strong>An unofficial, independent desktop client that works with WhatsApp.</strong><br>
   Built in Rust for Windows, macOS and Linux. Not affiliated with WhatsApp or Meta.<br>
@@ -88,8 +88,6 @@ flowchart LR
 | [Changelog](CHANGELOG.md) · [Release process](docs/release-process.md) | What changed, and how releases are built and signed |
 | [Baileys notes](docs/BAILEYS.md) · [Port matrix](docs/desktop-port-matrix.md) | Compatibility, coverage and remaining gaps |
 
-The earlier [iced](https://iced.rs) client is still in `crates/dak`. The `1.0.0-rc` releases were built from it.
-
 ## Build from source
 
 Install [Rust](https://rustup.rs) (rustup fetches the pinned toolchain) and **Node.js 26**. On Windows you also need the MSVC build tools and **PowerShell 7**. On Linux:
@@ -148,7 +146,7 @@ The connection to WhatsApp is made by [Baileys](https://github.com/WhiskeySocket
 
 ## License and credits
 
-[MIT](LICENSE) © 2026 Parth Khandelwal · [Third-party notices](THIRD_PARTY_NOTICES.md) · [Roboto](crates/dak/assets/fonts/OFL.txt)
+[MIT](LICENSE) © 2026 Parth Khandelwal · [Third-party notices](THIRD_PARTY_NOTICES.md) · [Roboto](desktop/assets/fonts/Roboto-OFL.txt)
 
 The MIT License covers this project's code. It grants no rights to the names, trademarks or artwork of others.
 

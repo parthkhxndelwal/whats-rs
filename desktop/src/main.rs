@@ -369,7 +369,7 @@ fn run() -> eframe::Result<()> {
     fastframe_titlebar::set_enabled(custom_titlebar);
     // A Cargo build has no application bundle to supply its Dock icon.
     #[cfg(target_os = "macos")]
-    if let Err(error) = fastframe_dock::set_icon(include_bytes!("../../crates/dak/assets/icon.png"))
+    if let Err(error) = fastframe_dock::set_icon(include_bytes!("../assets/brand/icon.png"))
     {
         log::warn!("could not set the Dock icon: {error}");
     }

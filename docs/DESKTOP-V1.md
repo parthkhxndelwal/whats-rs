@@ -31,7 +31,7 @@ Already wired: QR and phone-code linking, history, search, text, quotes, forward
 | [Calls](https://baileys.wiki/calls/overview) | Existing call manager uses the bundled FFmpeg/FFplay. No echo cancellation or remote group video rendering documented. | V1: test and disclose limits |
 | [Stories](https://baileys.wiki/features/broadcasts-stories), [channels](https://baileys.wiki/features/newsletters) | `wa.ts` filters broadcasts and newsletters. No dedicated community management, business catalog, labels or shared theme controls found. | Defer |
 
-Rust paths below are relative to `crates/dak/src`; TypeScript paths to `bridge/src`. For each new action update both protocol definitions, `main.ts`, `wa.ts`, `engine.rs`, storage as needed, and UI. Add bridge contract and Rust interaction tests alongside each change.
+This plan was written for the first client, removed after 1.0.0; Rust paths below are relative to its `crates/dak/src`; TypeScript paths to `bridge/src`. For each new action update both protocol definitions, `main.ts`, `wa.ts`, `engine.rs`, storage as needed, and UI. Add bridge contract and Rust interaction tests alongside each change.
 
 ## Delivery order
 
