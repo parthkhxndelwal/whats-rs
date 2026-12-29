@@ -897,14 +897,17 @@ test('opening reads the saved names again once, and learns our username', async 
   receive({ verifiedBizName: 'Pizza Shop' });
   sock.emit('connection.update', { connection: 'open' });
   await new Promise(r => setTimeout(r, 30));
-  assert.deepEqual(sock.calls, [['resync', ['critical_unblock_low'], null]]);
+  assert.deepEqual(sock.calls.filter(call => call[0] === 'resync'), [['resync', ['critical_unblock_low'], null]]);
   const events = drain();
   assert.ok(events.some(e => e.event === 'contacts' && e.contacts[0].name === 'Meera Saved'));
   assert.ok(events.some(e => e.event === 'chats' && e.chats[0].name === 'Pizza Shop'));
   assert.equal(live.at(-1).user.username, 'meera');
+  const queries = sock.calls.filter(call => call[0] !== 'resync').length;
   sock.emit('connection.update', { connection: 'open' });
   await new Promise(r => setTimeout(r, 30));
-  assert.equal(sock.calls.length, 1);
+  assert.equal(sock.calls.filter(call => call[0] === 'resync').length, 1);
+  assert.ok(sock.calls.filter(call => call[0] !== 'resync').length > queries,
+    'a reconnect asks startup queries again');
 });
 
 test('forward, star, pin and remove reach WhatsApp and report back', async () => {
