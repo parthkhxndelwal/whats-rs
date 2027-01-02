@@ -147,7 +147,7 @@ const SELF_VOTER = 'self';
 const cleanName = (value?: string | null): string | undefined => {
   const name = typeof value === 'string' ? value.trim() : '';
   // WhatsApp sends "+91∙∙∙∙∙∙∙∙18" where a name is unknown. It must never replace a real one.
-  return name && !/^\+?[\d\s()-]*[∙•·⋅]{3,}/.test(name) ? name : undefined;
+  return name && !/^\+?[\d\s()-]*[\u2219\u2022\u00b7\u22c5]{3,}/.test(name) ? name : undefined;
 };
 
 function outgoingLinkPreview(text: string, draft: P<'send'>['preview']): WAUrlInfo | null {
