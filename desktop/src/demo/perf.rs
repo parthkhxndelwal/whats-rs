@@ -175,7 +175,7 @@ impl Harness {
         let mut causes = None;
         let cpu0 = thread_cpu();
         let wall0 = Instant::now();
-        let mut output = self.ctx.run_ui(input, |ui| {
+        let output = self.ctx.run_ui(input, |ui| {
             let ctx = ui.ctx().clone();
             if causes.is_none() {
                 causes = Some(ctx.repaint_causes());
@@ -204,8 +204,6 @@ impl Harness {
         for id in &output.textures_delta.free {
             self.textures.remove(id);
         }
-        // The headless renderer has accounted for every texture update.
-        output.textures_delta.clear();
         self.peak_texture_bytes = self.peak_texture_bytes.max(self.texture_bytes());
         self.last_causes = causes.unwrap_or_default();
         Frame {
