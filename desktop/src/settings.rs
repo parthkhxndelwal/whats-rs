@@ -1091,6 +1091,9 @@ impl Settings {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct AccountSettings {
+    /// Local Updates preferences, independent of chat notification mutes.
+    #[serde(skip_serializing_if = "std::collections::BTreeSet::is_empty")]
+    pub muted_status_senders: std::collections::BTreeSet<String>,
     pub send_read_receipts: bool,
     pub send_typing: bool,
     #[serde(alias = "auto_download_images")]
@@ -1173,6 +1176,7 @@ pub struct AccountTheme {
 impl Default for AccountSettings {
     fn default() -> Self {
         Self {
+            muted_status_senders: Default::default(),
             send_read_receipts: true,
             send_typing: true,
             auto_download: true,
@@ -1193,6 +1197,7 @@ impl Default for AccountSettings {
 impl AccountSettings {
     pub fn from_legacy(settings: &Settings) -> Self {
         Self {
+            muted_status_senders: Default::default(),
             send_read_receipts: settings.send_read_receipts,
             send_typing: settings.send_typing,
             auto_download: settings.auto_download,

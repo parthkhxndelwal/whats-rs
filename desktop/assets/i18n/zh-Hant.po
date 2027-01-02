@@ -5956,6 +5956,10 @@ msgstr "儲存中…"
 msgid "Muted"
 msgstr "靜音"
 
+#: src/ui/updates.rs
+msgid "Muted updates"
+msgstr "已靜音的動態"
+
 #: src/ui/info.rs:590
 #, rust-format
 msgid "Muted until {}"

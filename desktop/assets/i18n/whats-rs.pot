@@ -5662,6 +5662,10 @@ msgstr ""
 msgid "Muted"
 msgstr ""
 
+#: src/ui/updates.rs
+msgid "Muted updates"
+msgstr ""
+
 #: src/ui/info.rs:590
 #, rust-format
 msgid "Muted until {}"

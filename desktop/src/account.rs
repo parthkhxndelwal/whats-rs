@@ -231,6 +231,40 @@ pub struct StatusDraft {
 }
 
 impl Account {
+    pub(crate) fn toggle_status_mute(&mut self, sender: &str) {
+        if self
+            .statuses
+            .iter()
+            .any(|post| post.sender == sender && post.from_me)
+        {
+            return;
+        }
+        if !self.settings.muted_status_senders.remove(sender) {
+            self.settings.muted_status_senders.insert(sender.to_owned());
+            if self.status_viewer.as_deref() == Some(sender) {
+                self.status_viewer = None;
+                self.status_index = 0;
+            }
+        }
+        self.mark_settings_dirty();
+    }
+
+    pub(crate) fn rekey_status_sender(&mut self, from: &str, to: &str) {
+        if self.settings.muted_status_senders.remove(from) {
+            self.settings.muted_status_senders.insert(to.to_owned());
+            self.mark_settings_dirty();
+        }
+        for post in &mut self.statuses {
+            if post.sender == from {
+                post.sender = to.to_owned();
+            }
+        }
+        if self.status_viewer.as_deref() == Some(from) {
+            self.status_viewer =
+                (!self.settings.muted_status_senders.contains(to)).then(|| to.to_owned());
+        }
+    }
+
     /// The composer's status draft as it is now.
     pub fn status_draft(&self) -> StatusDraft {
         StatusDraft {

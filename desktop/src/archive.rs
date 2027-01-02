@@ -2191,10 +2191,10 @@ impl Archive {
         let mut merged = kept.to_vec();
         let mut people = kept
             .iter()
-            .map(|reaction| self.reactor(&reaction.sender))
+            .map(|reaction| self.canonical_sender(&reaction.sender))
             .collect::<Result<Vec<_>>>()?;
         for reaction in copies.iter().flat_map(|copy| &copy.reactions) {
-            let person = self.reactor(&reaction.sender)?;
+            let person = self.canonical_sender(&reaction.sender)?;
             if !people.contains(&person) {
                 merged.push(crate::model::Reaction {
                     sender: person.clone(),
@@ -2212,9 +2212,8 @@ impl Archive {
         Ok(())
     }
 
-    /// A reactor's phone-number id, when they reacted under a privacy id
-    /// whose number is known.
-    fn reactor(&self, sender: &str) -> Result<String> {
+    /// Resolve a sender's privacy id when the phone number is known.
+    pub(crate) fn canonical_sender(&self, sender: &str) -> Result<String> {
         let Some(lid) = sender.strip_suffix("@lid") else {
             return Ok(sender.to_owned());
         };

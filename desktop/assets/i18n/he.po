@@ -5758,6 +5758,10 @@ msgstr "בשמירה…"
 msgid "Muted"
 msgstr "בהשתקה"
 
+#: src/ui/updates.rs
+msgid "Muted updates"
+msgstr "עדכונים מושתקים"
+
 #: src/ui/info.rs:590
 #, rust-format
 msgid "Muted until {}"

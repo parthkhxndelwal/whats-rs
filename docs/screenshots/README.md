@@ -7,7 +7,7 @@ To take them again from `desktop/`:
 ```powershell
 $env:DAK_DATA = "$env:TEMP\whats-rs-shots"
 cargo build --locked --features demo --bin whats-rs
-$shots = [ordered]@{ 'chat-dark' = 'chat'; 'chat-light' = 'chat,light'; 'search' = 'search' }
+$shots = [ordered]@{ 'chat-dark' = 'chat'; 'chat-light' = 'chat,light'; 'search' = 'search'; 'updates-muted' = 'updates-muted' }
 foreach ($name in $shots.Keys) {
     .\target\debug\whats-rs.exe --demo --demo-titlebar --demo-page $shots[$name] --demo-size 1300x780 --demo-shot "..\docs\screenshots\$name.png"
 }

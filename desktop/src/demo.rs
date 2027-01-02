@@ -3740,9 +3740,15 @@ pub fn apply_flags(app: &mut App, page: Option<&str>) {
             // post, a picture, a picture that failed to download and a video,
             // and the composer for a new status.
             "updates" | "updates-viewer" | "updates-picture" | "updates-retry"
-            | "updates-video" | "updates-composer" | "updates-rtl" => {
+            | "updates-video" | "updates-composer" | "updates-rtl" | "updates-muted" => {
                 statuses_sample(app);
                 match part {
+                    "updates-muted" => {
+                        app.account_mut()
+                            .settings
+                            .muted_status_senders
+                            .insert(SAMPLES[0].id.to_owned());
+                    }
                     "updates-viewer" => {
                         app.status_viewer = Some(SAMPLES[0].id.to_owned());
                         app.status_index = 1;
@@ -12434,6 +12440,7 @@ mod tests {
             "call-video-incoming",
             "call-video-off",
             "updates",
+            "updates-muted",
             "updates-viewer",
             "updates-picture",
             "updates-retry",
@@ -14494,6 +14501,68 @@ mod tests {
             std::thread::sleep(std::time::Duration::from_millis(10));
         }
         assert_eq!(app.video_status.as_deref(), Some("status-yael"));
+    }
+
+    #[test]
+    fn updates_collapse_muted_posters_but_keep_other_rows_visible() {
+        let (ctx, drawn) = painted_texts("updates-muted");
+        let row = |index: usize| ctx.read_response(crate::ui::updates::row_id(SAMPLES[index].id));
+        assert!(row(0).is_none());
+        assert!(row(2).is_some());
+        assert!(drawn.iter().any(|(text, _)| text == "Muted updates"));
+        assert!(!drawn.iter().any(|(text, _)| text.contains(SAMPLES[0].name)
+            || text.contains("The engine might compose")
+            || text.contains("2 updates")));
+    }
+
+    #[test]
+    fn muted_updates_header_follows_the_reading_direction() {
+        use crate::i18n::{Locale, gettext};
+        for locale in [Locale::English, Locale::Arabic, Locale::Hebrew] {
+            let (ctx, drawn) = painted_texts_in(locale, "updates-muted");
+            let label = painted_rect(&drawn, &gettext(locale, "Muted updates"));
+            let row = ctx
+                .read_response(crate::ui::updates::row_id(SAMPLES[2].id))
+                .unwrap()
+                .rect;
+            assert_eq!(label.center().x > row.center().x, locale.rtl());
+        }
+    }
+
+    #[test]
+    fn expanding_and_unmuting_restores_the_updates_row_immediately() {
+        let mut app = app();
+        let ctx = egui::Context::default();
+        app.attach(&ctx);
+        apply_flags(&mut app, Some("updates-muted"));
+        render(&mut app, &ctx);
+        let header = crate::ui::updates::muted_header_id(&app);
+        let row = crate::ui::updates::row_id(SAMPLES[0].id);
+        press_at(
+            &mut app,
+            &ctx,
+            ctx.read_response(header).unwrap().rect.center(),
+        );
+        let pos = ctx.read_response(row).unwrap().rect.center();
+        frame_with(&mut app, &ctx, vec![egui::Event::PointerMoved(pos)]);
+        for pressed in [true, false] {
+            frame_with(
+                &mut app,
+                &ctx,
+                vec![egui::Event::PointerButton {
+                    pos,
+                    button: egui::PointerButton::Secondary,
+                    pressed,
+                    modifiers: egui::Modifiers::NONE,
+                }],
+            );
+        }
+        render(&mut app, &ctx);
+        choose_menu_item(&mut app, &ctx, "Unmute");
+        render(&mut app, &ctx);
+        assert!(app.account().settings.muted_status_senders.is_empty());
+        assert!(ctx.read_response(header).is_none());
+        assert!(ctx.read_response(row).is_some());
     }
 
     /// A poster's row in Updates puts its picture, name and the line under

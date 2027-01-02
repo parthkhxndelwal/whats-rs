@@ -2149,7 +2149,7 @@ fn reject_command(
         | LoadStarred
         | RefreshCallDevices
         | LoadCallLog
-        | LoadStatuses
+        | LoadStatuses { .. }
         | FetchStatusMedia { .. }
         | FetchGifAnimation { .. }
         | LoadStorageStats { .. }

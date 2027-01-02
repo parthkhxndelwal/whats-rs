@@ -6088,6 +6088,10 @@ msgstr "Enregistrement…"
 msgid "Muted"
 msgstr "Couper le son"
 
+#: src/ui/updates.rs
+msgid "Muted updates"
+msgstr "Statuts en sourdine"
+
 #: src/ui/info.rs:590
 #, rust-format
 msgid "Muted until {}"

@@ -805,7 +805,9 @@ pub enum Command {
         session: u64,
     },
     /// Reads the account's status updates for the Updates page.
-    LoadStatuses,
+    LoadStatuses {
+        muted_lids: Vec<ChatId>,
+    },
     /// Posts a text status, painted on `background` (0xAARRGGBB). `attempt`
     /// comes back with the answer.
     SendStatusText {
@@ -2128,6 +2130,11 @@ pub enum Event {
     CallLogClearFailed,
     /// The account's status updates, newest first, for the Updates page.
     Statuses(Vec<StatusUpdate>),
+    /// A saved status mute may predate the privacy-id mapping.
+    StatusSenderMapped {
+        from: ChatId,
+        to: ChatId,
+    },
     /// Our status post `attempt` went out: its draft can go.
     StatusPosted {
         attempt: u64,

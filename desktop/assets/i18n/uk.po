@@ -6135,6 +6135,10 @@ msgstr "Збереження…"
 msgid "Muted"
 msgstr "Без звуку"
 
+#: src/ui/updates.rs
+msgid "Muted updates"
+msgstr "Приховані статуси"
+
 #: src/ui/info.rs:590
 #, rust-format
 msgid "Muted until {}"
