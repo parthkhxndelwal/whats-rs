@@ -3046,12 +3046,12 @@ mod tests {
 
     #[test]
     fn a_links_site_drops_the_scheme_the_www_and_the_path() {
-        assert_eq!(domain("https://spotifast.rocks/"), "spotifast.rocks");
+        assert_eq!(domain("https://example.com/"), "example.com");
         assert_eq!(
             domain("https://www.rust-lang.org/learn?x=1"),
             "rust-lang.org"
         );
-        assert_eq!(domain("engine.rocks#top"), "engine.rocks");
+        assert_eq!(domain("example.org#top"), "example.org");
     }
 
     #[test]

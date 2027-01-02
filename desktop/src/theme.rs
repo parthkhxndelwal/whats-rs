@@ -599,7 +599,7 @@ impl fastframe_theme::Palette for Palette {
         true
     }
 
-    /// Spotifast palettes share the sixteen interface colours. Derive the
+    /// Bundled palettes share the sixteen interface colours. Derive the
     /// chat-only colours when importing one, while keeping explicit whats-rs
     /// overrides.
     fn derive(&mut self, given: &std::collections::BTreeSet<&str>) {
@@ -2047,7 +2047,7 @@ mod tests {
     }
 
     #[test]
-    fn spotifast_palettes_also_colour_the_conversation() {
+    fn bundled_palettes_also_colour_the_conversation() {
         let themes: Vec<_> = presets().collect();
         assert_eq!(themes.len(), 12);
         for theme in themes {
@@ -2097,7 +2097,7 @@ mod tests {
     }
 
     /// Every colour whats-rs has can be set by name, including the chat
-    /// colours Spotifast's palettes lack; explicit ones win over derived ones.
+    /// colours the bundled palettes lack; explicit ones win over derived ones.
     #[test]
     fn palette_files_set_every_colour_and_keep_explicit_chat_colours() {
         let palette: Palette = fastframe_theme::parse_palette(

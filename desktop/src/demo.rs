@@ -94,7 +94,7 @@ const SAMPLES: &[Sample] = &[
             ),
             (
                 false,
-                "Also: https://en.wikipedia.org/wiki/Analytical_engine for the bedtime reading 😄",
+                "Also: https://example.com/analytical-engine for the bedtime reading 😄",
             ),
         ],
     },
@@ -188,7 +188,7 @@ const SAMPLES: &[Sample] = &[
             ),
             (
                 false,
-                "We'd really appreciate if you could take 3 minutes to check out our *vision & values*. It helps set the tone for a smooth and healthy collaboration 💜\nsection8berlin.com\n\nIn the next days we will drop some more information🔥\n* Guestlist\n* Dresscode\n* Coatcheck",
+                "We'd really appreciate if you could take 3 minutes to check out our *vision & values*. It helps set the tone for a smooth and healthy collaboration 💜\nexample.com\n\nIn the next days we will drop some more information🔥\n* Guestlist\n* Dresscode\n* Coatcheck",
             ),
         ],
     },
@@ -743,24 +743,20 @@ pub fn populate(app: &mut App) {
             row.status = Delivery::Delivered;
             row
         },
-        {
-            let mut row = message(
-                ada,
-                "ada-link",
-                true,
-                base + 150,
-                Content::Text {
-                    text: "btw I made my own Spotify app from scratch! https://spotifast.rocks/".into(),
-                    preview: Some(LinkPreview {
-                        url: "https://spotifast.rocks/".into(),
-                        title: Some("spotifast.rocks".into()),
-                        description: Some("Spotify, native and fast. A lightweight Spotify client written in Rust with egui.".into()),
-                    }),
-                },
-            );
-            row.thumbnail = Some(stock::thumbnail(stock::SPOTIFAST));
-            row
-        },
+        message(
+            ada,
+            "ada-link",
+            true,
+            base + 150,
+            Content::Text {
+                text: "btw I made my own music player from scratch! https://example.com/".into(),
+                preview: Some(LinkPreview {
+                    url: "https://example.com/".into(),
+                    title: Some("Example Player".into()),
+                    description: Some("A lightweight music player written in Rust with egui.".into()),
+                }),
+            },
+        ),
     ];
     let extra = vec![
         {
@@ -786,7 +782,7 @@ pub fn populate(app: &mut App) {
             false,
             older + 60 * 16,
             Content::text(
-                "_Reading list_ for the weekend:\n* ~Babbage's memoirs~ done\n* `sketch.rs` from the repo\n> and the essay you sent 🙏\nMail me at ada@analytical.engine or see engine.rocks",
+                "_Reading list_ for the weekend:\n* ~Babbage's memoirs~ done\n* `sketch.rs` from the repo\n> and the essay you sent 🙏\nMail me at ada@example.com or see example.com",
             ),
         ),
         message(
@@ -4541,7 +4537,7 @@ pub fn apply_flags(app: &mut App, page: Option<&str>) {
             // The card above the composer for a link being written, loaded
             // and shown.
             "link-preview" | "link-preview-loading" => {
-                const LINK: &str = "https://spotifast.rocks/";
+                const LINK: &str = "https://example.com/";
                 app.open_chat = Some(SAMPLES[0].id.to_owned());
                 app.composer = format!("Have you tried {LINK} yet?");
                 app.composer_preview = Some(crate::app::ComposerPreview {
@@ -4552,13 +4548,12 @@ pub fn apply_flags(app: &mut App, page: Option<&str>) {
                         crate::app::LinkPreviewState::Ready(crate::model::ComposedPreview {
                             preview: LinkPreview {
                                 url: LINK.to_owned(),
-                                title: Some("spotifast.rocks".into()),
+                                title: Some("Example Player".into()),
                                 description: Some(
-                                    "Spotify, native and fast. A lightweight Spotify client written in Rust with egui."
-                                        .into(),
+                                    "A lightweight music player written in Rust with egui.".into(),
                                 ),
                             },
-                            thumbnail: Some(stock::thumbnail(stock::SPOTIFAST)),
+                            thumbnail: None,
                         })
                     } else {
                         crate::app::LinkPreviewState::Loading
@@ -5468,7 +5463,7 @@ fn pin_sample(app: &mut App) {
     let sample = [
         (
             "ada-link",
-            "btw I made my own Spotify app from scratch! https://spotifast.rocks/",
+            "btw I made my own music player from scratch! https://example.com/",
             2,
         ),
         ("ada-reply", "Listened, agreed on all three points.", 2),

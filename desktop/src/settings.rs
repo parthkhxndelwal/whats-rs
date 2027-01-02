@@ -468,7 +468,7 @@ pub struct Settings {
     /// Windows and Linux: draw whats-rs's own title bar and window buttons
     /// instead of the desktop's. On by default on Windows, where it is part
     /// of whats-rs's look; off elsewhere. On some Intel graphics drivers a frameless window shows a black band at the top and its
-    /// clicks land below where they are drawn (Spotifast #348, #554).
+    /// clicks land below where they are drawn.
     pub custom_titlebar: bool,
     /// Interface language. `None` follows the operating system's locale.
     pub interface_language: Option<crate::i18n::Locale>,

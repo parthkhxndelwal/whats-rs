@@ -22237,10 +22237,10 @@ mod tests {
             let mut proto = wa::Message::default();
             proto.extended_text_message = whatsapp_rust::prelude::MessageField::some({
                 let mut proto = wa::message::ExtendedTextMessage::default();
-                proto.text = Some("see spotifast.rocks @123456@lid".into());
-                proto.matched_text = Some("https://spotifast.rocks/".into());
-                proto.title = Some("spotifast.rocks".into());
-                proto.description = Some("Spotify, native and fast".into());
+                proto.text = Some("see example.com @123456@lid".into());
+                proto.matched_text = Some("https://example.com/".into());
+                proto.title = Some("example.com".into());
+                proto.description = Some("Example description".into());
                 proto.context_info = whatsapp_rust::prelude::MessageField::some({
                     let mut proto = wa::ContextInfo::default();
                     proto.mentioned_jid = vec!["123456@lid".into()];
@@ -22253,8 +22253,8 @@ mod tests {
         match classify(&message) {
             Some(Content::Text { preview, .. }) => {
                 let preview = preview.expect("preview");
-                assert_eq!(preview.url, "https://spotifast.rocks/");
-                assert_eq!(preview.title.as_deref(), Some("spotifast.rocks"));
+                assert_eq!(preview.url, "https://example.com/");
+                assert_eq!(preview.title.as_deref(), Some("example.com"));
             }
             other => panic!("unexpected {other:?}"),
         }
