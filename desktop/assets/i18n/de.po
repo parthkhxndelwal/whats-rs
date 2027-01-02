@@ -6082,6 +6082,10 @@ msgstr "Wird gespeichert…"
 msgid "Muted"
 msgstr "Stumm"
 
+#: src/ui/updates.rs
+msgid "Muted updates"
+msgstr "Stummgeschaltete Statusmeldungen"
+
 #: src/ui/info.rs:590
 #, rust-format
 msgid "Muted until {}"

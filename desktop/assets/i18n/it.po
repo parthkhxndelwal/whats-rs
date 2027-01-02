@@ -6068,6 +6068,10 @@ msgstr "Salvataggio…"
 msgid "Muted"
 msgstr "Disattiva audio"
 
+#: src/ui/updates.rs
+msgid "Muted updates"
+msgstr "Aggiornamenti silenziati"
+
 #: src/ui/info.rs:590
 #, rust-format
 msgid "Muted until {}"

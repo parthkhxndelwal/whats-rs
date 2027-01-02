@@ -5426,6 +5426,7 @@ impl App {
                     let account = self.account().id.clone();
                     self.notifications.clear_call(&account, &from);
                 }
+                self.account_mut().rekey_status_sender(&from, &to);
                 self.rekey_typing(&from, &to);
                 self.rekey_pending_notifications(&from, &to);
                 if !self.events_hidden
@@ -5507,6 +5508,9 @@ impl App {
                         "Couldn't clear call history.",
                     ));
                 }
+            }
+            Event::StatusSenderMapped { from, to } => {
+                self.account_mut().rekey_status_sender(&from, &to);
             }
             Event::Statuses(statuses) => {
                 // The viewer stays on the post it shows, even when the list
@@ -10639,7 +10643,15 @@ impl App {
                     self.show_starred = false;
                 }
                 if page == Page::Updates {
-                    self.backend.send(Command::LoadStatuses);
+                    let muted_lids = self
+                        .account()
+                        .settings
+                        .muted_status_senders
+                        .iter()
+                        .filter(|sender| sender.ends_with("@lid"))
+                        .cloned()
+                        .collect();
+                    self.backend.send(Command::LoadStatuses { muted_lids });
                     if self.page != Page::Updates {
                         self.status_viewer = None;
                         self.status_composing = false;
@@ -10812,14 +10824,17 @@ impl App {
                 // Only a post the person sees counts as seen: not one in a
                 // hidden account, a hidden or unfocused window, or behind the
                 // composer.
-                let seen = self.status_viewer_seen();
+                let seen =
+                    self.status_viewer_seen() && self.status_viewer.as_ref() == Some(&sender);
                 if let Some(status) = self
                     .statuses
                     .iter_mut()
                     .find(|status| seen && status.id == id && !status.viewed)
                 {
                     status.viewed = true;
-                    let receipts = self.account().settings.send_read_receipts;
+                    let settings = &self.account().settings;
+                    let receipts = settings.send_read_receipts
+                        && !settings.muted_status_senders.contains(&sender);
                     self.backend.send(Command::MarkStatusViewed {
                         id,
                         sender,
@@ -20108,6 +20123,103 @@ mod tests {
         app.accounts.push(second);
         app.active = 0;
         (app, commands)
+    }
+
+    fn unseen_status(sender: &str) -> crate::model::StatusUpdate {
+        crate::model::StatusUpdate {
+            id: "first".into(),
+            sender: sender.into(),
+            sender_name: None,
+            timestamp: crate::util::now(),
+            from_me: false,
+            content: Content::text("Fixture"),
+            background: None,
+            viewed: false,
+            download_failed: false,
+        }
+    }
+
+    #[test]
+    fn status_mutes_migrate_and_save_only_in_the_affected_account() {
+        use crate::settings::AccountSettings;
+
+        let directory = tempfile::tempdir().unwrap();
+        let (mut app, _) = two_accounts(directory.path());
+        let path = app.accounts[0].dirs.settings_file();
+        let other = app.accounts[1].dirs.settings_file();
+        assert_ne!(path, other);
+        std::fs::write(&path, r#"{"send_typing":false}"#).unwrap();
+        let old = AccountSettings::load(&path);
+        assert!(!old.send_typing);
+        assert!(old.muted_status_senders.is_empty());
+        app.accounts[0].settings = old;
+        app.accounts[0].settings_dirty = false;
+
+        let lid = "42@lid";
+        let pn = "12025550123@s.whatsapp.net";
+        app.statuses = vec![unseen_status(lid)];
+        app.account_mut().toggle_status_mute(lid);
+        assert!(app.accounts[0].settings_dirty);
+        app.accounts[0].save_settings(&app.files);
+        assert!(!app.accounts[0].settings_dirty);
+        assert!(app.accounts[1].settings.muted_status_senders.is_empty());
+        app.accounts[1].toggle_status_mute(lid);
+        app.accounts[1].save_settings(&app.files);
+        app.apply_backend_event(
+            Event::BlocklistMapped {
+                from: lid.into(),
+                to: pn.into(),
+                chats: app.chats.clone(),
+                state: app.blocklist.clone(),
+            },
+            true,
+        );
+        assert_eq!(app.statuses[0].sender, pn);
+        assert!(app.accounts[0].settings_dirty);
+        assert!(!app.accounts[1].settings_dirty);
+        app.accounts[0].save_settings(&app.files);
+        assert!(app.files.flush(Duration::from_secs(10)));
+        assert_eq!(
+            AccountSettings::load(&path).muted_status_senders,
+            [pn.to_owned()].into()
+        );
+        assert_eq!(
+            AccountSettings::load(&other).muted_status_senders,
+            [lid.to_owned()].into()
+        );
+    }
+
+    #[test]
+    fn status_mute_closes_the_viewer_and_suppresses_receipts() {
+        let mut app = app();
+        let (backend, mut commands) = Backend::recording();
+        app.backend = backend;
+        let ctx = egui::Context::default();
+        app.page = Page::Updates;
+        app.window_focused = true;
+        app.account_mut().settings.send_read_receipts = true;
+        let post = unseen_status("12025550123@s.whatsapp.net");
+        let sender = post.sender.clone();
+        app.statuses = vec![post];
+        let seen = || Action::MarkStatusViewed {
+            id: "first".into(),
+            sender: sender.clone(),
+        };
+        app.apply(Action::OpenStatusSender(sender.clone()), &ctx);
+        app.account_mut().toggle_status_mute(&sender);
+        assert!(app.status_viewer.is_none());
+        app.apply(seen(), &ctx);
+        assert!(!app.statuses[0].viewed);
+        assert!(commands.try_recv().is_err());
+        app.apply(Action::OpenStatusSender(sender.clone()), &ctx);
+        app.apply(seen(), &ctx);
+        assert!(matches!(
+            commands.try_recv(),
+            Ok(Command::MarkStatusViewed {
+                receipts: false,
+                ..
+            })
+        ));
     }
 
     /// Each account shows the theme chosen while it was on screen, and an

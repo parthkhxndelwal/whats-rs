@@ -5866,6 +5866,10 @@ msgstr "Ukládání…"
 msgid "Muted"
 msgstr "Ztlumeno"
 
+#: src/ui/updates.rs
+msgid "Muted updates"
+msgstr "Ztlumené aktualizace"
+
 #: src/ui/info.rs:590
 #, rust-format
 msgid "Muted until {}"

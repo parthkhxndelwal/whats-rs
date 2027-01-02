@@ -6047,6 +6047,10 @@ msgstr "Menyimpan…"
 msgid "Muted"
 msgstr "Bisukan"
 
+#: src/ui/updates.rs
+msgid "Muted updates"
+msgstr "Pembaruan yang dibisukan"
+
 #: src/ui/info.rs:590
 #, rust-format
 msgid "Muted until {}"

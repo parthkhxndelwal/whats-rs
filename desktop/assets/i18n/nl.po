@@ -6088,6 +6088,10 @@ msgstr "Bezig met opslaan…"
 msgid "Muted"
 msgstr "Dempen"
 
+#: src/ui/updates.rs
+msgid "Muted updates"
+msgstr "Gedempte updates"
+
 #: src/ui/info.rs:590
 #, rust-format
 msgid "Muted until {}"

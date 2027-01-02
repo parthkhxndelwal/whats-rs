@@ -160,13 +160,64 @@ fn sections(app: &App) -> (Vec<Group>, Vec<Group>) {
         .partition(|group| group.ours() || !muted.contains(&group.sender))
 }
 
-fn toggle_status_mute(app: &mut App, sender: &str) {
-    let account = app.account_mut();
-    let muted = &mut account.settings.muted_status_senders;
-    if !muted.remove(sender) {
-        muted.insert(sender.to_owned());
-    }
-    account.mark_settings_dirty();
+pub(crate) fn muted_header_id(app: &App) -> egui::Id {
+    egui::Id::unique(("muted-statuses", &app.account().id))
+}
+
+fn muted_header(app: &App, ui: &mut egui::Ui) -> bool {
+    use super::chats::row_layout as layout;
+    let id = muted_header_id(app);
+    let mut open = ui.data(|data| data.get_temp::<bool>(id).unwrap_or(false));
+    let label = gettext(app.locale, "Muted updates");
+    let palette = app.palette;
+    super::mirror::row(ui, |ui| {
+        let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), 48.0), Sense::hover());
+        let response = ui
+            .interact(rect, id, Sense::click())
+            .on_hover_cursor(egui::CursorIcon::PointingHand);
+        if response.clicked() {
+            open = !open;
+            ui.data_mut(|data| data.insert_temp(id, open));
+        }
+        response.widget_info(|| {
+            egui::WidgetInfo::selected(egui::Role::Button, ui.is_enabled(), open, label.as_ref())
+        });
+        if response.hovered() {
+            widgets::row_highlight(ui, &palette, rect, palette.surface_hover);
+        }
+        theme::reveal_focus(&response);
+        let icon = if open {
+            Icon::ChevronDown
+        } else {
+            Icon::ChevronRight
+        };
+        super::mirror::icon(icon, super::mirror::rtl(ui.ctx()))
+            .image(palette.secondary, 18.0)
+            .paint_at(
+                ui,
+                Rect::from_center_size(
+                    pos2(rect.left() + layout::AVATAR_CENTER, rect.center().y),
+                    Vec2::splat(18.0),
+                ),
+            );
+        let line = widgets::line(
+            ui,
+            &label,
+            theme::semibold(14.0),
+            palette.secondary,
+            (rect.width() - layout::TEXT_LEFT - 12.0).max(0.0),
+            1,
+        );
+        line.paint(
+            ui,
+            pos2(
+                rect.left() + layout::TEXT_LEFT,
+                rect.center().y - line.size().y / 2.0,
+            ),
+            palette.secondary,
+        );
+    });
+    open
 }
 
 /// Stable id of a poster's row, for tests.
@@ -218,15 +269,10 @@ pub fn list(app: &mut App, ui: &mut egui::Ui) {
             for group in &groups {
                 row(app, ui, group, &mut actions);
             }
-            if !muted.is_empty() {
-                egui::CollapsingHeader::new(gettext(app.locale, "Muted").into_owned())
-                    .id_salt(("muted-statuses", app.account().id.clone()))
-                    .default_open(false)
-                    .show(ui, |ui| {
-                        for group in &muted {
-                            row(app, ui, group, &mut actions);
-                        }
-                    });
+            if !muted.is_empty() && muted_header(app, ui) {
+                for group in &muted {
+                    row(app, ui, group, &mut actions);
+                }
             }
         });
     app.actions.extend(actions);
@@ -293,7 +339,7 @@ fn row_ltr(app: &mut App, ui: &mut egui::Ui, group: &Group, actions: &mut Vec<Ac
                     gettext(locale, "Mute")
                 };
                 if super::menu::item(menu, None, &label) {
-                    toggle_status_mute(app, &group.sender);
+                    app.account_mut().toggle_status_mute(&group.sender);
                 }
             });
     }
@@ -1338,14 +1384,14 @@ mod tests {
         let posts = vec![status("a", ada, now, false), status("b", bob, now, false)];
         app.apply_backend_event(Event::Statuses(posts.clone()), true);
         assert_eq!(sections(&app).0.len(), 2);
-        toggle_status_mute(&mut app, ada);
+        app.account_mut().toggle_status_mute(ada);
         let (regular, muted) = sections(&app);
         assert_eq!(regular.len(), 1);
         assert_eq!(regular[0].sender, bob);
         assert_eq!(muted.len(), 1);
         assert_eq!(muted[0].sender, ada);
 
-        let path = directory.path().join("account.json");
+        let path = app.account().dirs.settings_file();
         app.account().settings.save(&path).unwrap();
         app.account_mut().settings = AccountSettings::default();
         assert!(sections(&app).1.is_empty());
@@ -1356,11 +1402,58 @@ mod tests {
         app.apply_backend_event(Event::Statuses(replay), false);
         assert_eq!(sections(&app).1[0].statuses.len(), 2);
 
-        toggle_status_mute(&mut app, ada);
+        app.account_mut().toggle_status_mute(ada);
         let (regular, muted) = sections(&app);
         assert!(muted.is_empty());
         assert_eq!(regular.len(), 2);
         assert!(app.chats.last().unwrap().muted(now));
+    }
+
+    #[test]
+    fn status_mutes_keep_own_posts_visible_and_follow_saved_phone_mappings() {
+        use crate::backend::Event;
+
+        let directory = tempfile::tempdir().unwrap();
+        let (mut app, _) = App::headless(
+            crate::paths::AppDirs::under(directory.path()),
+            crate::settings::Settings::default(),
+        );
+        let own = "me@s.whatsapp.net";
+        let lid = "42@lid";
+        let pn = "12025550101@s.whatsapp.net";
+        let now = crate::util::now();
+        app.statuses = vec![
+            status("mine", own, now, false),
+            status("other", lid, now, false),
+        ];
+        app.account_mut().toggle_status_mute(own);
+        assert!(app.account().settings.muted_status_senders.is_empty());
+        app.account_mut()
+            .settings
+            .muted_status_senders
+            .insert(own.into());
+        app.account_mut().toggle_status_mute(lid);
+        app.apply_backend_event(
+            Event::StatusSenderMapped {
+                from: lid.into(),
+                to: pn.into(),
+            },
+            false,
+        );
+        app.apply_backend_event(
+            Event::Statuses(vec![
+                status("mine", own, now, false),
+                status("other", pn, now, false),
+            ]),
+            false,
+        );
+        let (visible, muted) = sections(&app);
+        assert_eq!(visible.len(), 1);
+        assert!(visible[0].ours());
+        assert_eq!(muted[0].sender, pn);
+        assert!(!app.account().settings.muted_status_senders.contains(lid));
+        app.account_mut().toggle_status_mute(pn);
+        assert_eq!(sections(&app).0.len(), 2);
     }
 
     #[test]

@@ -4286,6 +4286,12 @@ impl Worker {
             // Separate events could expose either the old or the new id
             // without its lock for one frame. Apply both snapshots together.
             self.emit_chats_mapped(Some((lid_chat.clone(), chat.clone())));
+        } else {
+            // A status sender need never have appeared in the chat list.
+            self.emit(Event::StatusSenderMapped {
+                from: lid_chat.clone(),
+                to: chat.clone(),
+            });
         }
         if statuses_moved {
             self.emit_statuses();
@@ -8569,7 +8575,15 @@ impl Worker {
                     self.clear_call_log(through);
                 }
             }
-            Command::LoadStatuses => self.emit_statuses(),
+            Command::LoadStatuses { muted_lids } => {
+                for from in muted_lids {
+                    let to = self.canonical_str(&from);
+                    if to != from {
+                        self.emit(Event::StatusSenderMapped { from, to });
+                    }
+                }
+                self.emit_statuses();
+            }
             Command::SendStatusText {
                 attempt,
                 text,

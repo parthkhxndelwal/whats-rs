@@ -178,7 +178,15 @@ pub(super) fn command(
 /// These operations also work while the bridge is disconnected.
 pub(super) fn local(w: &mut Worker<'_>, cmd: Command) -> Result<Option<Command>> {
     match cmd {
-        Command::LoadStatuses => publish(w)?,
+        Command::LoadStatuses { muted_lids } => {
+            for from in muted_lids {
+                let to = w.archive.canonical_sender(&from)?;
+                if to != from {
+                    w.ui.emit(Event::StatusSenderMapped { from, to });
+                }
+            }
+            publish(w)?;
+        }
         command @ Command::MarkStatusViewed { receipts: true, .. } if w.link.is_connected() => {
             return Ok(Some(command));
         }
@@ -751,6 +759,31 @@ mod tests {
         assert_eq!(wire_id, "status-wire-fixture");
         assert_eq!(retained, path);
         assert!(retained.is_file());
+    }
+
+    #[test]
+    fn status_mutes_resolve_saved_lids_before_replaying_posts() {
+        let (events, received) = std::sync::mpsc::channel();
+        let ui = Ui {
+            events,
+            waker: Waker::default(),
+        };
+        let mut w = Worker::new(&ui, Archive::in_memory().unwrap(), Locale::English);
+        let mut row = post("story", "text");
+        row["sender"] = json!("42@lid");
+        ingest(&mut w, &row).unwrap();
+        w.archive.put_lid("42", "15550000001").unwrap();
+        local(
+            &mut w,
+            Command::LoadStatuses {
+                muted_lids: vec!["42@lid".into(), "99@lid".into()],
+            },
+        )
+        .unwrap();
+        assert!(matches!(received.try_recv().unwrap(),
+            Event::StatusSenderMapped { from, to } if from == "42@lid" && to == PEER));
+        assert!(matches!(received.try_recv().unwrap(),
+            Event::Statuses(posts) if posts.len() == 1 && posts[0].sender == PEER));
     }
 
     #[test]

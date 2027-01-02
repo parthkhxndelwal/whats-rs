@@ -53,7 +53,7 @@ The Linux and macOS downloads are new: each one is started automatically before 
 | **Messages** | Quote a reply, edit your own text, react, forward, or mark a chat unread for later. |
 | **Groups** | Mention someone with `@`, pin the meeting point and see who wrote each message. |
 | **Media** | Share photos, videos and documents. Record a voice note and preview it before sending. |
-| **Updates** | Right-click a contact's status and choose **Mute**. Expand **Muted** and right-click to **Unmute**. This setting is separate from chat notifications and saved per account on this computer. Baileys 7.3.1 doesn't expose WhatsApp's muted-status list, so phone changes don't sync yet. |
+| **Updates** | Right-click a contact's status and choose **Mute**. Expand **Muted updates** and right-click to **Unmute**. Opening a muted update marks it viewed locally without sending a read receipt. This setting is separate from chat notifications and saved per account on this computer. Baileys 7.3.1 doesn't expose WhatsApp's muted-status list, so phone changes don't sync yet. |
 | **Presence** | See typing, recording, online and last seen when a contact shares them. |
 | **Notifications** | See the sender’s picture when available. Group alerts fall back to the group picture. App lock hides message previews and faces. |
 

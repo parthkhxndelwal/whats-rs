@@ -5888,6 +5888,10 @@ msgstr "جارٍ الحفظ…"
 msgid "Muted"
 msgstr "مكتومة"
 
+#: src/ui/updates.rs
+msgid "Muted updates"
+msgstr "التحديثات المكتومة"
+
 #: src/ui/info.rs:590
 #, rust-format
 msgid "Muted until {}"

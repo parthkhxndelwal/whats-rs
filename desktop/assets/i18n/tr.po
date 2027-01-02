@@ -5834,6 +5834,10 @@ msgstr "Kaydediliyor…"
 msgid "Muted"
 msgstr "Sessizde"
 
+#: src/ui/updates.rs
+msgid "Muted updates"
+msgstr "Sessize alınan güncellemeler"
+
 #: src/ui/info.rs:590
 #, rust-format
 msgid "Muted until {}"

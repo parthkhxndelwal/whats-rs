@@ -4,6 +4,9 @@ title:
 
 ## App
 
+### New
+- **Muted updates:** Right-click a contact in Updates to mute or unmute their statuses on this computer. Each account keeps its own list, separate from chat notifications.
+
 ### Improvements
 - **Windows graphics renderer:** Windows now draws with Vulkan or DirectX 12 by default and falls back to OpenGL if that renderer cannot open its window, saving the working choice for later launches, so graphics drivers whose OpenGL drew a blank window can show the app. Run with --renderer glow or --renderer wgpu to choose.
 - **Lower bridge memory use:** The bridge creates WhatsApp message definitions only when first used and keeps its bundle ASCII so Node.js stores strings in one byte per character.

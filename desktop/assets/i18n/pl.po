@@ -6370,6 +6370,10 @@ msgstr "Zapisywanie…"
 msgid "Muted"
 msgstr "Wyciszony"
 
+#: src/ui/updates.rs
+msgid "Muted updates"
+msgstr "Wyciszone aktualizacje"
+
 # Translated ahead of the template
 #: src/ui/info.rs:590
 #, rust-format
