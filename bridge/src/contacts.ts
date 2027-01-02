@@ -1,4 +1,4 @@
-import type { AnyMessageContent, WASocket } from 'baileys';
+import type { AnyMessageContent, WAMessageContent, WASocket } from 'baileys';
 import { jidNormalizedUser } from 'baileys';
 import type { SaveContact } from './protocol.ts';
 
@@ -27,6 +27,22 @@ export async function savePerson(sock: Pick<WASocket, 'addOrEditContact'>, id: s
     saveOnPrimaryAddressbook: input.toPhone,
   });
   return { name, firstName: firstName || null };
+}
+
+/** The cards a message shares, one after another; `content` is normalized.
+ * In a list, a nameless card takes the name sent beside it, and broken cards
+ * and those past 1 MB in total are left out. */
+export function sharedCards(content: WAMessageContent | undefined): string | undefined {
+  if (content?.contactMessage) return content.contactMessage.vcard || undefined;
+  let cards = '';
+  for (const contact of content?.contactsArrayMessage?.contacts ?? []) {
+    let card = contact.vcard?.trim() ?? '';
+    const name = contact.displayName?.trim().replace(/\s+/g, ' ').replace(/[\\,;]/g, '\\$&');
+    if (name && !/^(?:[^\s.:;]+\.)?FN(?:;.*)?:.*\S/im.test(card)) card = card.replace(/END:VCARD$/i, end => `FN:${name}\n${end}`);
+    if (!/^BEGIN:VCARD\r?\n[^]*\nEND:VCARD$/i.test(card) || cards.length + card.length > 1_000_000) continue;
+    cards += (cards && '\n') + card;
+  }
+  return cards || undefined;
 }
 
 export function contactContent(name: string, vcard: string): AnyMessageContent {
