@@ -5,6 +5,7 @@ import { mkdtempSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { createRequire } from 'node:module';
 import { build } from 'esbuild';
+import { lazyProto } from './lazy-proto.mjs';
 
 const json = p => JSON.parse(readFileSync(p, 'utf8'));
 const require = createRequire(import.meta.url);
@@ -29,7 +30,7 @@ const result = await build({
   entryPoints: ['src/main.ts'],
   outfile: 'dist/bridge.mjs',
   bundle: true, minify: true, platform: 'node', format: 'esm', target: 'node22', metafile: true, legalComments: 'none',
-  plugins: [voipWasm],
+  plugins: [voipWasm, lazyProto()],
   // Optional Baileys peers, and the native WebRTC relay that cannot live in a JS bundle.
   external: ['jimp', 'sharp', 'link-preview-js', 'audio-decode', 'better-sqlite3', 'bufferutil', 'utf-8-validate', 'node-datachannel'],
   banner: { js: "import{createRequire as __cr}from'node:module';import{fileURLToPath as __fu}from'node:url';import{dirname as __dn}from'node:path';const require=__cr(import.meta.url),__filename=__fu(import.meta.url),__dirname=__dn(__filename);" },
@@ -37,6 +38,13 @@ const result = await build({
 });
 const [out] = Object.values(result.metafile.outputs);
 console.log(`bridge.mjs ${(out.bytes / 1e6).toFixed(2)} MB`);
+// One character outside ASCII makes Node keep the whole bundle at two bytes a
+// character. String literals are escaped by esbuild; regex literals are not, so
+// fail the build rather than silently doubling the bundle's string memory.
+const wide = readFileSync('dist/bridge.mjs', 'utf8').match(/[^\x00-\x7f]/g);
+if (wide) {
+  throw new Error(`bridge.mjs has ${wide.length} non-ASCII characters (${[...new Set(wide)].slice(0, 8).map(c => c.codePointAt(0).toString(16)).join(' ')}) and takes twice the memory; escape them.`);
+}
 
 // The calling engine's WebAssembly module (loaded next to the bundle).
 cpSync('node_modules/baileys-voip/pkg/baileys_voip_bg.wasm', 'dist/baileys_voip_bg.wasm');

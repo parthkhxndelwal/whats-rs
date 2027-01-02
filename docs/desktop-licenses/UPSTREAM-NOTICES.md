@@ -16,15 +16,23 @@ This is an engineering/notice-assembly record, **not legal clearance**.
 - `upstream/` — byte-for-byte copies of the 44 source files across 20 pinned
   sources covering all 37 previously-license-text-missing active packages
   (including pinned SPDX standard license texts and derived metadata records),
-  plus 2 supplemental notices.
+  plus 3 supplemental notices (the `spirv` Apache-2.0 supplement reuses the
+  stored standard Apache-2.0 reference text).
 
 The baseline cache-only gap list remains
-[`license-text-gaps.csv`](license-text-gaps.csv) (37 active packages). The
-resolution status is:
+[`license-text-gaps.csv`](license-text-gaps.csv) (38 active packages: the 37
+baseline packages plus `spirv 0.4.0+sdk-1.4.341.0`, which became active with
+the Windows wgpu renderer feature). The nine other newly active wgpu-family
+crates publish `LICENSE.APACHE`/`LICENSE.MIT` files; both the inventory
+generator and notice assembler recognize `.apache`/`.mit` as license text
+extensions and copy those cached files directly. The resolution status is:
 
 - **37 of 37** previously missing packages are now resolved for notice/source
   assembly from verified pinned upstream sources, pinned source-file
   metadata/headers, or pinned SPDX standard license texts.
+- **`spirv 0.4.0+sdk-1.4.341.0`** is resolved from the verified standard
+  Apache-2.0 reference text as a supplemental license (its Cargo metadata
+  declares Apache-2.0 but the crate payload ships no license file).
 - **0 explicit notice/source gaps** remain for the locked graph. Three
   packages previously listed as gaps are closed with the caveats recorded
   below and in `upstream-sources.json`:
@@ -37,11 +45,13 @@ resolution status is:
     plus the pinned SPDX BSD-2-Clause template (placeholder retained);
     Cisco's core notice remains cached in `openh264-sys2`.
   No copyright claims were invented for `oncemutex` or `openh264`.
-- **2 supplemental notices** from already-verified cached payloads for known
-  metadata/notice gaps: full Apache-2.0 text for `fastframe-ui 0.20.0` (its
-  NOTICE names gpui-kit Apache-2.0 but ships no full text) and the SQLite
+- **3 supplemental notices** from already-verified cached or stored texts for
+  known metadata/notice gaps: full Apache-2.0 text for `fastframe-ui 0.20.0`
+  (its NOTICE names gpui-kit Apache-2.0 but ships no full text), the SQLite
   public-domain blessing for
-  `sqlcipher-src 420.0.0+sqlcipher-4.20.0-sqlite-3.54.1-libtomcrypt-1.18.2`.
+  `sqlcipher-src 420.0.0+sqlcipher-4.20.0-sqlite-3.54.1-libtomcrypt-1.18.2`,
+  and the standard Apache-2.0 text for `spirv 0.4.0+sdk-1.4.341.0` (ships no
+  license file).
 - **Shipped disclosures** (15 items: patent, attribution and provenance
   caveats) are recorded per package and globally in `upstream-sources.json`
   (`disclosures[]`) and emitted in `DISCLOSURES.md`, `CRATE-NOTICES.md` and
@@ -308,5 +318,5 @@ values continue to match after checkouts.
 - `crc32c 0.6.8` later-license-commit applicability and zlib revision
   provenance; `oncemutex 0.1.1` and `openh264 0.9.10` wrapper attribution
   sufficiency remain shipped attribution/provenance disclosures.
-- 39 metadata-only locked packages are not active in the current Windows
+- 22 metadata-only locked packages are not active in the current Windows
   feature graph; rerun inventory and notice assembly if features change.

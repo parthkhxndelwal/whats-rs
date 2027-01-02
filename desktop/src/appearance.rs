@@ -6,7 +6,6 @@
 //! and inside Flatpak. A thread of its own reads it and follows its change
 //! signal, waking the window only when the answer changes, so a slow or
 //! absent session bus never holds up the window and nothing polls.
-//! Spotifast reads it the same way.
 
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU8, AtomicU32, Ordering};

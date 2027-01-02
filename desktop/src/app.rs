@@ -4683,6 +4683,7 @@ impl App {
             | Dialog::Forward { chat, .. }
             | Dialog::PollResults { chat, .. }
             | Dialog::InteractiveList { chat, .. }
+            | Dialog::SharedContacts { chat, .. }
             | Dialog::MessageInfo { chat, .. }
             | Dialog::ConfirmRemoveMember { chat, .. }
             | Dialog::ConfirmCallWithoutProxy { chat, .. } => Some(chat),
@@ -5037,13 +5038,30 @@ impl App {
     }
 
     pub fn avatar(&mut self, id: &str) -> Option<PathBuf> {
+        if self.chat_hidden_by_lock(id) {
+            return None;
+        }
+        if let Some(known) = self.avatars.get(id) {
+            return known.clone();
+        }
+        // The archive shows chats before the link is up. Asking then would
+        // only fail and cache "no picture" for every visible chat.
+        if !self.link.is_connected() {
+            return None;
+        }
         self.account_mut().avatar(id)
     }
 
     /// Returns or requests a full-size profile picture.
     pub fn avatar_full(&mut self, id: &str) -> Option<PathBuf> {
+        if self.chat_hidden_by_lock(id) {
+            return None;
+        }
         if let Some(known) = self.avatars_full.get(id) {
             return known.clone();
+        }
+        if !self.link.is_connected() {
+            return None;
         }
         if self.avatar_full_requests.insert(id.to_owned()) {
             self.backend.send(Command::FetchAvatar {
@@ -5053,6 +5071,24 @@ impl App {
             });
         }
         None
+    }
+
+    /// Queues a thumbnail for every chat in the list not already known.
+    fn queue_chat_avatars(&mut self) {
+        let ids: Vec<String> = self
+            .chats
+            .iter()
+            .filter(|chat| {
+                !chat.locked
+                    && !chat.is_parent_group
+                    && matches!(chat.kind, crate::model::ChatKind::Direct | crate::model::ChatKind::Group)
+                    && crate::account::Account::supports_avatar_id(&chat.id)
+            })
+            .map(|chat| chat.id.clone())
+            .collect();
+        for id in ids {
+            self.queue_avatar_prefetch(&id);
+        }
     }
 
     /// Whether an outgoing message is still editable.
@@ -5758,6 +5794,7 @@ impl App {
                     }
                 }
                 self.chats = chats;
+                self.queue_chat_avatars();
                 self.drop_locked_rows(&newly_locked);
                 self.forward_titles.borrow_mut().clear();
                 if live {
@@ -6254,28 +6291,60 @@ impl App {
                 path,
                 changed,
             } => {
-                self.note_avatar_updated(&id, full);
-                let previous = if full {
+                let hidden = self.chat_hidden_by_lock(&id);
+                let stale_retry = self.avatar_stale_requests.remove(&(id.clone(), full));
+                if full {
                     self.avatar_full_requests.remove(&id);
-                    self.avatars_full.insert(id, path.clone())
                 } else {
                     self.avatar_requests.remove(&id);
-                    self.avatars.insert(id, path.clone())
                 }
-                .flatten();
-                // A changed picture arrives under the file name of the one it
-                // replaces, which egui would otherwise keep showing. A
-                // revalidation naming the picture already shown changes
-                // nothing on disk, and forgetting it would blink to the
-                // placeholder while the file decodes again.
-                if changed || previous != path {
-                    self.stale_images
-                        .extend(path.iter().map(|path| crate::util::image_uri(path)));
-                    self.stale_images.extend(
-                        previous
-                            .iter()
-                            .map(|previous| crate::util::image_uri(previous)),
-                    );
+                if hidden {
+                    // A lock mid-fetch makes the picture private: forget any
+                    // copy on screen or on disk and never store the late
+                    // answer.
+                    self.avatar_stale_requests.retain(|(key, _)| key != &id);
+                    self.avatar_prefetch.retain(|queued| queued != &id);
+                    self.avatar_prefetch_queued.remove(&id);
+                    self.forget_avatar_picture(&id, path);
+                } else if stale_retry && path.is_none() {
+                    // The old request's late "no picture" belongs to the
+                    // dropped connection; a fresh connection asks again.
+                    if !full
+                        && self.link.is_connected()
+                        && self.chat(&id).is_some_and(|chat| {
+                            !chat.locked
+                                && !chat.is_parent_group
+                                && matches!(
+                                    chat.kind,
+                                    crate::model::ChatKind::Direct | crate::model::ChatKind::Group
+                                )
+                                && crate::account::Account::supports_avatar_id(&chat.id)
+                        })
+                    {
+                        self.queue_avatar_prefetch(&id);
+                    }
+                } else {
+                    self.note_avatar_updated(&id, full);
+                    let previous = if full {
+                        self.avatars_full.insert(id, path.clone())
+                    } else {
+                        self.avatars.insert(id, path.clone())
+                    }
+                    .flatten();
+                    // A changed picture arrives under the file name of the one it
+                    // replaces, which egui would otherwise keep showing. A
+                    // revalidation naming the picture already shown changes
+                    // nothing on disk, and forgetting it would blink to the
+                    // placeholder while the file decodes again.
+                    if changed || previous != path {
+                        self.stale_images
+                            .extend(path.iter().map(|path| crate::util::image_uri(path)));
+                        self.stale_images.extend(
+                            previous
+                                .iter()
+                                .map(|previous| crate::util::image_uri(previous)),
+                        );
+                    }
                 }
             }
             Event::Gifs {
@@ -7371,6 +7440,20 @@ impl App {
         match &status {
             LinkStatus::Connected => {
                 self.clear_connection_error();
+                if !matches!(self.link, LinkStatus::Connected) {
+                    // Lookups attempted around a previous drop may have
+                    // stored "no picture" or still hold a request; a fresh
+                    // connection asks again and ignores its late failure.
+                    for id in std::mem::take(&mut self.avatar_requests) {
+                        self.avatar_stale_requests.insert((id, false));
+                    }
+                    for id in std::mem::take(&mut self.avatar_full_requests) {
+                        self.avatar_stale_requests.insert((id, true));
+                    }
+                    self.avatars.retain(|_, path| path.is_some());
+                    self.avatars_full.retain(|_, path| path.is_some());
+                    self.queue_chat_avatars();
+                }
                 for conversation in self.conversations.values_mut() {
                     conversation.phone_quiet = false;
                     for message in &mut conversation.messages {
@@ -7436,6 +7519,15 @@ impl App {
                 self.conversations.clear();
                 self.contacts.clear();
                 self.avatars.clear();
+                self.avatars_full.clear();
+                let account_state = self.account_mut();
+                account_state.avatar_requests.clear();
+                account_state.avatar_full_requests.clear();
+                account_state.avatar_revalidations.clear();
+                account_state.avatar_stale_requests.clear();
+                self.avatar_prefetch.clear();
+                self.avatar_prefetch_queued.clear();
+                self.stale_images.clear();
                 self.starred.clear();
                 self.show_starred = false;
                 self.stars.clear();
@@ -7598,9 +7690,82 @@ impl App {
     /// that never show a locked chat's. The starred query hides them: the
     /// rows go now, before its reload comes back, so the open panel does not
     /// keep painting them.
+    /// Removes a chat's remembered pictures and cached image files, and tells
+    /// egui to forget any copies it decoded. Only paths inside the account's
+    /// avatar cache or Baileys profile-photo cache are deleted.
+    fn forget_avatar_picture(
+        &mut self,
+        id: &str,
+        extra: impl IntoIterator<Item = PathBuf>,
+    ) {
+        let mut paths: Vec<PathBuf> = extra.into_iter().collect();
+        for previous in [
+            self.avatars.remove(id).flatten(),
+            self.avatars_full.remove(id).flatten(),
+        ]
+        .into_iter()
+        .flatten()
+        {
+            paths.push(previous);
+        }
+        for path in &paths {
+            self.stale_images
+                .push(crate::util::image_uri(path));
+        }
+        let dirs = &self.account().dirs;
+        let thumb = dirs.avatar_file(id, false);
+        let full = dirs.avatar_file(id, true);
+        let bridge_dir = dirs.state.join("baileys").join("profile-photos");
+        let trusted_bridge = |path: &std::path::Path| {
+            path.parent() == Some(bridge_dir.as_path())
+                && path
+                    .file_name()
+                    .and_then(|name| name.to_str())
+                    .is_some_and(|name| {
+                        let lower_hex = |bytes: &[u8]| {
+                            bytes
+                                .iter()
+                                .all(|byte| matches!(byte, b'0'..=b'9' | b'a'..=b'f'))
+                        };
+                        let known_extension = |extension: &[u8]| {
+                            extension == b".jpg"
+                                || extension == b".png"
+                                || extension == b".webp"
+                        };
+                        let bytes = name.as_bytes();
+                        if bytes.len() >= 36
+                            && lower_hex(&bytes[..32])
+                            && known_extension(&bytes[32..])
+                        {
+                            return true;
+                        }
+                        bytes.strip_prefix(b"full-").is_some_and(|rest| {
+                            rest.len() > 16
+                                && lower_hex(&rest[..16])
+                                && known_extension(&rest[16..])
+                        })
+                    })
+        };
+        for path in [thumb.clone(), full.clone()].into_iter().chain(paths) {
+            if path == thumb || path == full || trusted_bridge(&path) {
+                let _ = std::fs::remove_file(&path);
+            }
+        }
+    }
+
     fn drop_locked_rows(&mut self, locked: &[ChatId]) {
         if locked.is_empty() {
             return;
+        }
+        // A locked chat waits for its folder to open; cancel queued and
+        // remembered pictures and drop in-flight answers for hidden rows.
+        for id in locked {
+            self.avatar_prefetch.retain(|queued| queued != id);
+            self.avatar_prefetch_queued.remove(id);
+            self.avatar_requests.remove(id);
+            self.avatar_full_requests.remove(id);
+            self.avatar_stale_requests.retain(|(key, _)| key != id);
+            self.forget_avatar_picture(id, std::iter::empty::<PathBuf>());
         }
         self.search_hits
             .retain(|message| !locked.contains(&message.chat));
@@ -7660,6 +7825,18 @@ impl App {
         self.chat_lock_session = None;
         self.clear_chat_lock_entry();
         self.chat_lock_check.borrow_mut().take();
+        let locked: Vec<String> = self
+            .chats
+            .iter()
+            .filter(|chat| chat.locked)
+            .map(|chat| chat.id.clone())
+            .collect();
+        for id in locked {
+            self.avatar_requests.remove(&id);
+            self.avatar_full_requests.remove(&id);
+            self.avatar_stale_requests.retain(|(key, _)| key != &id);
+            self.forget_avatar_picture(&id, std::iter::empty::<PathBuf>());
+        }
         if let Some(id) = self.open_chat.clone()
             && self.chat(&id).is_some_and(|chat| chat.locked)
         {
@@ -14256,6 +14433,9 @@ impl App {
         // Before this frame's pages: a reader who moved on ends the wait.
         self.end_pending_follow(ctx);
         self.handle_events();
+        if self.link.is_connected() {
+            self.account_mut().pump_avatar_prefetch(2);
+        }
         self.forget_vanished_pictures(Instant::now());
         for uri in std::mem::take(&mut self.stale_images) {
             crate::image_cache::forget(ctx, &uri);
@@ -32981,6 +33161,280 @@ mod tests {
         assert_eq!(app.avatars.get(group), Some(&Some(path)));
     }
 
+    /// The chat list only draws its visible rows; the background prefetch
+    /// still asks for every chat's picture, two at a time, once connected.
+    #[test]
+    fn chat_pictures_prefetch_in_background_after_the_link_is_up() {
+        let mut app = app();
+        let (backend, mut commands, _events) = Backend::recording_with_events();
+        app.backend = backend;
+        let ids = [
+            "prefetch-1@s.whatsapp.net",
+            "prefetch-2@s.whatsapp.net",
+            "prefetch-3@s.whatsapp.net",
+        ];
+        app.chats = ids
+            .iter()
+            .map(|id| Chat::new((*id).into(), (*id).into()))
+            .collect();
+        app.link = LinkStatus::Connecting;
+        assert_eq!(app.avatar(ids[0]), None);
+        assert_eq!(app.avatar_full(ids[0]), None);
+        assert!(
+            commands.try_recv().is_err(),
+            "no avatar request before the link is up"
+        );
+        app.queue_chat_avatars();
+        app.link = LinkStatus::Connected;
+        app.account_mut().pump_avatar_prefetch(2);
+        let mut asked = Vec::new();
+        while let Ok(Command::FetchAvatar { id, full, .. }) = commands.try_recv() {
+            assert!(!full);
+            asked.push(id);
+        }
+        assert_eq!(asked, [ids[0], ids[1]], "two at a time, in list order");
+
+        let path = PathBuf::from("fixture-avatar.jpg");
+        app.apply_backend_event(
+            Event::Avatar {
+                id: ids[0].into(),
+                full: false,
+                path: Some(path.clone()),
+                changed: true,
+            },
+            true,
+        );
+        app.account_mut().pump_avatar_prefetch(2);
+        let next = commands.try_recv().ok();
+        assert!(matches!(
+            next,
+            Some(Command::FetchAvatar { id, full: false, .. }) if id == ids[2]
+        ));
+        assert_eq!(app.avatars.get(ids[0]), Some(&Some(path)));
+    }
+
+    /// A failed lookup from before a drop is not remembered as "no picture"
+    /// on the next connection: the retry is queued with the rest.
+    #[test]
+    fn reconnecting_retries_failed_chat_pictures() {
+        let mut app = app();
+        let (backend, mut commands, _events) = Backend::recording_with_events();
+        app.backend = backend;
+        let chat = "retry-avatar@s.whatsapp.net";
+        app.chats = vec![Chat::new(chat.into(), "Retry".into())];
+        app.link = LinkStatus::Disconnected {
+            reason: "offline".into(),
+        };
+        app.avatars.insert(chat.into(), None);
+        app.apply_backend_event(Event::Link(LinkStatus::Connected), true);
+        assert!(!app.avatars.contains_key(chat));
+        app.account_mut().pump_avatar_prefetch(2);
+        assert!(matches!(
+            commands.try_recv(),
+            Ok(Command::FetchAvatar { id, full: false, .. }) if id == chat
+        ));
+    }
+
+    /// A reconnect ignores a late "no picture" from the old connection, asks
+    /// again, and keeps a fresh failure as the answer instead of looping.
+    #[test]
+    fn reconnecting_ignores_a_late_failure_from_an_old_lookup() {
+        let mut app = app();
+        let (backend, mut commands, _events) = Backend::recording_with_events();
+        app.backend = backend;
+        let chat = "late-failure@s.whatsapp.net";
+        app.chats = vec![Chat::new(chat.into(), "Late".into())];
+        app.link = LinkStatus::Connected;
+        assert_eq!(app.avatar(chat), None);
+        assert!(matches!(
+            commands.try_recv(),
+            Ok(Command::FetchAvatar { id, full: false, .. }) if id == chat
+        ));
+        app.apply_backend_event(
+            Event::Link(LinkStatus::Disconnected {
+                reason: "offline".into(),
+            }),
+            true,
+        );
+        app.apply_backend_event(Event::Link(LinkStatus::Connected), true);
+        assert!(!app.avatar_requests.contains(chat));
+        assert!(app.avatar_prefetch_queued.contains(chat));
+        app.account_mut().pump_avatar_prefetch(2);
+        assert!(matches!(
+            commands.try_recv(),
+            Ok(Command::FetchAvatar { id, full: false, .. }) if id == chat
+        ));
+        app.apply_backend_event(
+            Event::Avatar {
+                id: chat.into(),
+                full: false,
+                path: None,
+                changed: false,
+            },
+            true,
+        );
+        assert!(
+            !app.avatars.contains_key(chat),
+            "the old connection's failure is not cached"
+        );
+        assert!(app.avatar_prefetch_queued.contains(chat));
+        app.account_mut().pump_avatar_prefetch(2);
+        assert!(matches!(
+            commands.try_recv(),
+            Ok(Command::FetchAvatar { id, full: false, .. }) if id == chat
+        ));
+        app.apply_backend_event(
+            Event::Avatar {
+                id: chat.into(),
+                full: false,
+                path: None,
+                changed: false,
+            },
+            true,
+        );
+        assert_eq!(
+            app.avatars.get(chat),
+            Some(&None),
+            "a fresh failure is remembered until the next reconnect"
+        );
+        assert!(!app.avatar_prefetch_queued.contains(chat));
+    }
+
+    /// Channels, broadcast lists, locked rows and community parent shells do
+    /// not send background photo lookups; ordinary chats and groups do.
+    #[test]
+    fn prefetch_skips_unsupported_and_locked_chats() {
+        let mut app = app();
+        let (backend, mut commands, _events) = Backend::recording_with_events();
+        app.backend = backend;
+        app.link = LinkStatus::Connected;
+        let mut parent = Chat::new("parent@g.us".into(), "Parent".into());
+        parent.is_parent_group = true;
+        let mut locked = Chat::new("locked@s.whatsapp.net".into(), "Locked".into());
+        locked.locked = true;
+        let channel = Chat::new("123@newsletter".into(), "Channel".into());
+        let broadcast = Chat::new("status@broadcast".into(), "Status".into());
+        let direct = Chat::new("direct@s.whatsapp.net".into(), "Direct".into());
+        let group = Chat::new("123-456@g.us".into(), "Group".into());
+        app.chats = vec![parent, locked, channel, broadcast, direct.clone(), group.clone()];
+        app.queue_chat_avatars();
+        app.account_mut().pump_avatar_prefetch(10);
+        let mut asked = Vec::new();
+        while let Ok(Command::FetchAvatar { id, full, .. }) = commands.try_recv() {
+            assert!(!full);
+            asked.push(id);
+        }
+        assert_eq!(asked, [direct.id, group.id]);
+    }
+
+    /// A lock mid-fetch frees its queued/requested picture state, hides the
+    /// cached copies, and discards answers that arrive after the lock.
+    #[test]
+    fn locking_a_chat_discards_its_pictures_and_late_answers() {
+        let mut app = app();
+        let (backend, mut commands, _events) = Backend::recording_with_events();
+        app.backend = backend;
+        app.link = LinkStatus::Connected;
+        let id = "locked-mid-fetch@s.whatsapp.net";
+        let mut chat = Chat::new(id.into(), "Locked".into());
+        app.chats = vec![chat.clone()];
+        assert_eq!(app.avatar_full(id), None);
+        assert!(matches!(
+            commands.try_recv(),
+            Ok(Command::FetchAvatar { id: got, full: true, .. }) if got == id
+        ));
+        assert_eq!(app.avatar(id), None);
+        assert!(matches!(
+            commands.try_recv(),
+            Ok(Command::FetchAvatar { id: got, full: false, .. }) if got == id
+        ));
+        let dirs = app.account().dirs.clone();
+        std::fs::create_dir_all(dirs.avatar_cache_dir()).unwrap();
+        let thumb_file = dirs.avatar_file(id, false);
+        let full_file = dirs.avatar_file(id, true);
+        std::fs::write(&thumb_file, b"thumb").unwrap();
+        std::fs::write(&full_file, b"full").unwrap();
+        app.avatars.insert(id.into(), Some(thumb_file.clone()));
+        app.avatars_full
+            .insert(id.into(), Some(full_file.clone()));
+        chat.locked = true;
+        app.apply_backend_event(Event::ChatUpdated(Box::new(chat)), true);
+        assert!(!app.avatar_requests.contains(id));
+        assert!(!app.avatar_full_requests.contains(id));
+        assert!(!app.avatars.contains_key(id));
+        assert!(!app.avatars_full.contains_key(id));
+        assert!(!thumb_file.exists(), "cached thumbnail removed on lock");
+        assert!(!full_file.exists(), "cached full picture removed on lock");
+        assert!(app.chat_hidden_by_lock(id));
+        assert_eq!(app.avatar(id), None);
+        assert_eq!(app.avatar_full(id), None);
+        let bridge_dir = dirs.state.join("baileys").join("profile-photos");
+        std::fs::create_dir_all(&bridge_dir).unwrap();
+        let late_thumb = bridge_dir.join(format!("{:032x}.jpg", 1));
+        let late_full = bridge_dir.join(format!("full-{:016x}.webp", 2));
+        std::fs::write(&late_thumb, b"late thumb").unwrap();
+        std::fs::write(&late_full, b"late full").unwrap();
+        let outside = tempfile::tempdir().unwrap();
+        let foreign = outside.path().join(format!("{:032x}.jpg", 3));
+        std::fs::write(&foreign, b"foreign").unwrap();
+        for (full, late) in [(false, late_thumb.clone()), (true, late_full.clone())] {
+            app.apply_backend_event(
+                Event::Avatar {
+                    id: id.into(),
+                    full,
+                    path: Some(late),
+                    changed: true,
+                },
+                true,
+            );
+        }
+        assert!(!late_thumb.exists(), "late bridge thumbnail removed");
+        assert!(!late_full.exists(), "late bridge full picture removed");
+        assert!(!app.avatars.contains_key(id));
+        assert!(!app.avatars_full.contains_key(id));
+        assert!(app.avatar_prefetch_queued.is_empty());
+        assert!(commands.try_recv().is_err());
+        app.apply_backend_event(
+            Event::Avatar {
+                id: id.into(),
+                full: false,
+                path: Some(foreign.clone()),
+                changed: true,
+            },
+            true,
+        );
+        assert!(foreign.exists(), "paths outside the avatar caches are not deleted");
+        assert!(!app.avatars.contains_key(id));
+    }
+
+    /// Unlinking clears every account-scoped picture and request marker.
+    #[test]
+    fn logging_out_clears_avatar_state() {
+        let mut app = app();
+        let (backend, _commands, _events) = Backend::recording_with_events();
+        app.backend = backend;
+        app.link = LinkStatus::Connected;
+        let id = "logout-avatar@s.whatsapp.net";
+        app.avatars.insert(id.into(), Some(PathBuf::from("thumb.jpg")));
+        app.avatars_full
+            .insert(id.into(), Some(PathBuf::from("full.jpg")));
+        app.avatar_requests.insert(id.into());
+        app.avatar_full_requests.insert(id.into());
+        app.avatar_stale_requests.insert((id.into(), false));
+        app.queue_avatar_prefetch("queued@s.whatsapp.net");
+        assert!(!app.avatar_prefetch.is_empty());
+        app.stale_images.push("file:///thumb.jpg".into());
+        app.handle_link(LinkStatus::LoggedOut, true);
+        assert!(app.avatars.is_empty());
+        assert!(app.avatars_full.is_empty());
+        assert!(app.avatar_requests.is_empty());
+        assert!(app.avatar_full_requests.is_empty());
+        assert!(app.avatar_stale_requests.is_empty());
+        assert!(app.avatar_prefetch.is_empty());
+        assert!(app.avatar_prefetch_queued.is_empty());
+        assert!(app.stale_images.is_empty());
+    }
+
     /// A picture whose file is deleted while the app runs, as when the cache
     /// folder is emptied, is fetched again instead of drawn as initials until
     /// a restart. Both sizes are.
@@ -32989,6 +33443,7 @@ mod tests {
         let mut app = app();
         let (backend, mut commands, _events) = Backend::recording_with_events();
         app.backend = backend;
+        app.link = LinkStatus::Connected;
         let dir = tempfile::tempdir().unwrap();
         let group = "fixture@g.us";
         let path = dir.path().join("fixture.jpg");

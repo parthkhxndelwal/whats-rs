@@ -20,7 +20,7 @@ import type { AnyMessageContent, Chat as WAChat, Contact as WAContact, GroupMeta
 import { CallCenter, voipManager } from './calls.ts';
 import { readPinnedChats } from './chat-pins.ts';
 import { callHistoryMessage, callHistoryRecord, inlineCallHistory } from './call-history.ts';
-import { checkNumber, contactContent, savePerson } from './contacts.ts';
+import { checkNumber, contactContent, savePerson, sharedCards } from './contacts.ts';
 import { browseCommunities, editGroup, groupAccess, groupCall, GroupFailure, groupId, groupLink, groupSnapshot, inspectCommunitySubgroup, inviteCode, invitePreview, memberIds, originalGroupInvite, privateGroupInvite, privateInviteAddress, supportsCommunityJoin } from './groups.ts';
 import { gifToMp4, listCallDevices, waveform } from './media.ts';
 import { actionableContent, interactiveButtons } from './interactive.ts';
@@ -147,7 +147,7 @@ const SELF_VOTER = 'self';
 const cleanName = (value?: string | null): string | undefined => {
   const name = typeof value === 'string' ? value.trim() : '';
   // WhatsApp sends "+91∙∙∙∙∙∙∙∙18" where a name is unknown. It must never replace a real one.
-  return name && !/^\+?[\d\s()-]*[∙•·⋅]{3,}/.test(name) ? name : undefined;
+  return name && !/^\+?[\d\s()-]*[\u2219\u2022\u00b7\u22c5]{3,}/.test(name) ? name : undefined;
 };
 
 function outgoingLinkPreview(text: string, draft: P<'send'>['preview']): WAUrlInfo | null {
@@ -218,6 +218,8 @@ export class WhatsApp {
   #photoInflight = new Map<string, Promise<{ path: string | null }>>();
   #photoActive = 0;
   #photoWaiters: ((granted: boolean) => void)[] = [];
+  #photoNextAt = 0;
+  #photoRateLimitedUntil = 0;
   #business = new Map<string, string>();
   /** Unresolved LIDs with an in-flight lookup through Baileys' mapping store. */
   #lidLookups = new Set<string>();
@@ -606,7 +608,7 @@ export class WhatsApp {
         if (!dto.groupInvite.canJoin) this.#store.blockQuote(chat, dto.id);
         else if (this.#store.isQuoteBlocked(chat, dto.id)) dto.groupInvite.canJoin = false;
       }
-      const vcard = normalized?.contactMessage?.vcard;
+      const vcard = sharedCards(normalized);
       if (dto.kind === 'contact' && vcard) dto.vcard = vcard;
       // "Waiting" is only for what the app queued; it would send anything else again.
       if (attempt) {
@@ -3920,31 +3922,67 @@ export class WhatsApp {
     if (this.#proxyAgent) throw new Error('Profile photo downloads are disabled while using a preview proxy.');
     if (typeof chat !== 'string' || !PHOTO_JID.test(chat)) throw new Error('invalid chat');
     const gen = this.#photoGen;
-    let url: string | undefined;
+    const sock = this.#live();
+    const deadline = Date.now() + PHOTO_TOTAL_MS;
+    const scope = new AbortController();
+    this.#photoAborts.add(scope);
     try {
-      url = await this.#live().profilePictureUrl(jidNormalizedUser(chat), 'image', PHOTO_QUERY_MS);
-    } catch (e) {
-      if (isPhotoDenied(e)) return { path: null };
-      throw e;
-    }
-    if (!url) return { path: null };
-    const { bytes, ext } = await this.#fetchProfilePhoto(photoUrl(url), Date.now() + PHOTO_TOTAL_MS, gen);
-    if (gen !== this.#photoGen) return { path: null };
-    // Only the one being looked at is kept.
-    const dir = this.#photoDir();
-    return this.#photoLocked(async () => {
-      if (gen !== this.#photoGen) return { path: null };
-      await mkdir(dir, { recursive: true, mode: 0o700 });
-      for (const old of await readdir(dir)) if (old.startsWith('full-')) await rm(join(dir, old), { force: true });
-      if (gen !== this.#photoGen) return { path: null };
-      const path = join(dir, `full-${randomBytes(8).toString('hex')}${ext}`);
-      await writeFile(path, bytes, { mode: 0o600 });
-      if (gen !== this.#photoGen) {
-        await rm(path, { force: true }).catch(() => {});
-        return { path: null };
+      let fetched: { bytes: Buffer; ext: string } | undefined;
+      for (let attempt = 0; attempt < PHOTO_LOOKUP_ATTEMPTS; attempt++) {
+        if (gen !== this.#photoGen) return { path: null };
+        const held = await this.#acquirePhotoSlot(deadline);
+        if (!held) throw new Error('profile photo timed out');
+        try {
+          if (!(await this.#waitPhotoTurn(deadline, gen))) throw new Error('profile photo timed out');
+          if (gen !== this.#photoGen) return { path: null };
+          const remaining = deadline - Date.now();
+          if (remaining <= 0) throw new Error('profile photo timed out');
+          const lookupMs = Math.max(1, Math.min(PHOTO_QUERY_MS, remaining));
+          let url: string | undefined | null;
+          try {
+            const lookup = Promise.resolve().then(() => sock.profilePictureUrl(jidNormalizedUser(chat), 'image', lookupMs));
+            url = await withTimeout(abortable(lookup, scope.signal), lookupMs + 100);
+          } catch (e) {
+            if (isPhotoDenied(e)) return { path: null };
+            if (gen !== this.#photoGen) return { path: null };
+            if (this.#photoSocketLost(sock)) {
+              if (e instanceof Error && e.message.includes('profile photo')) throw e;
+              throw new Error('profile photo unavailable');
+            }
+            const now = Date.now();
+            this.#notePhotoLookupFailure(e, attempt, now);
+            if (attempt + 1 < PHOTO_LOOKUP_ATTEMPTS && deadline - now > 150) continue;
+            if (e instanceof Error && e.message.includes('profile photo')) throw e;
+            throw new Error('profile photo unavailable');
+          }
+          if (gen !== this.#photoGen) return { path: null };
+          if (!url) return { path: null };
+          fetched = await this.#fetchProfilePhoto(photoUrl(url), deadline, gen);
+          if (gen !== this.#photoGen) return { path: null };
+        } finally {
+          this.#releasePhotoSlot();
+        }
+        break;
       }
-      return { path };
-    });
+      if (!fetched) throw new Error('profile photo timed out');
+      // Only the one being looked at is kept.
+      const dir = this.#photoDir();
+      return await this.#photoLocked(async () => {
+        if (gen !== this.#photoGen) return { path: null };
+        await mkdir(dir, { recursive: true, mode: 0o700 });
+        for (const old of await readdir(dir)) if (old.startsWith('full-')) await rm(join(dir, old), { force: true });
+        if (gen !== this.#photoGen) return { path: null };
+        const path = join(dir, `full-${randomBytes(8).toString('hex')}${fetched.ext}`);
+        await writeFile(path, fetched.bytes, { mode: 0o600 });
+        if (gen !== this.#photoGen) {
+          await rm(path, { force: true }).catch(() => {});
+          return { path: null };
+        }
+        return { path };
+      });
+    } finally {
+      this.#photoAborts.delete(scope);
+    }
   }
 
   // Serialize invalidation with disk writes. A lookup started before the
@@ -4022,39 +4060,54 @@ export class WhatsApp {
     const deadline = Date.now() + PHOTO_TOTAL_MS;
     const scope = new AbortController();
     this.#photoAborts.add(scope);
-    let held = false;
     try {
-      held = await this.#acquirePhotoSlot(deadline);
-      if (!held) throw new Error('profile photo timed out');
-      if (gen !== this.#photoGen) return { path: null };
-      const remaining = deadline - Date.now();
-      if (remaining <= 0) throw new Error('profile photo timed out');
-      const lookupMs = Math.max(1, Math.min(PHOTO_QUERY_MS, remaining));
-      let url: string | undefined | null;
-      try {
-        const lookup = Promise.resolve().then(() => sock.profilePictureUrl(chat, 'preview', lookupMs));
-        url = await withTimeout(abortable(lookup, scope.signal), lookupMs + 100);
-      } catch (e) {
-        if (isPhotoDenied(e)) {
-          if (gen === this.#photoGen) await this.#rememberMissingPhoto(key, gen).catch(() => {});
-          return { path: null };
-        }
+      for (let attempt = 0; attempt < PHOTO_LOOKUP_ATTEMPTS; attempt++) {
         if (gen !== this.#photoGen) return { path: null };
-        if (this.#photoSocketLost(sock) && stale) return { path: stale };
-        if (e instanceof Error && e.message.includes('profile photo')) throw e;
-        throw new Error('profile photo unavailable');
+        const held = await this.#acquirePhotoSlot(deadline);
+        if (!held) throw new Error('profile photo timed out');
+        try {
+          if (!(await this.#waitPhotoTurn(deadline, gen))) throw new Error('profile photo timed out');
+          if (gen !== this.#photoGen) return { path: null };
+          const remaining = deadline - Date.now();
+          if (remaining <= 0) throw new Error('profile photo timed out');
+          const lookupMs = Math.max(1, Math.min(PHOTO_QUERY_MS, remaining));
+          let url: string | undefined | null;
+          try {
+            const lookup = Promise.resolve().then(() => sock.profilePictureUrl(chat, 'preview', lookupMs));
+            url = await withTimeout(abortable(lookup, scope.signal), lookupMs + 100);
+          } catch (e) {
+            if (isPhotoDenied(e)) {
+              if (gen === this.#photoGen) await this.#rememberMissingPhoto(key, gen).catch(() => {});
+              return { path: null };
+            }
+            if (gen !== this.#photoGen) return { path: null };
+            if (this.#photoSocketLost(sock)) {
+              if (stale) return { path: stale };
+              if (e instanceof Error && e.message.includes('profile photo')) throw e;
+              throw new Error('profile photo unavailable');
+            }
+            const now = Date.now();
+            this.#notePhotoLookupFailure(e, attempt, now);
+            if (attempt + 1 < PHOTO_LOOKUP_ATTEMPTS && deadline - now > 150) continue;
+            if (e instanceof Error && e.message.includes('profile photo')) throw e;
+            throw new Error('profile photo unavailable');
+          }
+          if (gen !== this.#photoGen) return { path: null };
+          if (url == null) {
+            await this.#rememberMissingPhoto(key, gen).catch(() => {});
+            return { path: null };
+          }
+          const target = photoUrl(url);
+          const fetched = await this.#fetchProfilePhoto(target, deadline, gen);
+          if (gen !== this.#photoGen) return { path: null };
+          const saved = await this.#savePhoto(key, gen, fetched.bytes, fetched.ext);
+          if (!saved) return { path: null };
+          return { path: saved };
+        } finally {
+          this.#releasePhotoSlot();
+        }
       }
-      if (gen !== this.#photoGen) return { path: null };
-      if (url == null) {
-        await this.#rememberMissingPhoto(key, gen).catch(() => {});
-        return { path: null };
-      }
-      const target = photoUrl(url);
-      const fetched = await this.#fetchProfilePhoto(target, deadline, gen);
-      if (gen !== this.#photoGen) return { path: null };
-      const saved = await this.#savePhoto(key, gen, fetched.bytes, fetched.ext);
-      if (!saved) return { path: null };
-      return { path: saved };
+      throw new Error('profile photo timed out');
     } catch (e) {
       if (gen !== this.#photoGen) return { path: null };
       if (e instanceof Error && e.message.includes('profile photo')) throw e;
@@ -4062,7 +4115,31 @@ export class WhatsApp {
       throw new Error('profile photo unavailable');
     } finally {
       this.#photoAborts.delete(scope);
-      if (held) this.#releasePhotoSlot();
+    }
+  }
+
+  /** Records a failed lookup's shared pause or next-attempt spacing. */
+  #notePhotoLookupFailure(error: unknown, attempt: number, now: number) {
+    if (isPhotoRateLimited(error)) {
+      this.#photoRateLimitedUntil = Math.max(this.#photoRateLimitedUntil, now + PHOTO_RATE_LIMIT_PAUSE_MS);
+    } else {
+      this.#photoNextAt = Math.max(this.#photoNextAt, now + PHOTO_RETRY_BASE_MS * (attempt + 1));
+    }
+  }
+
+  /** Spaces new lookups and honours a shared pause after WhatsApp refuses a burst. */
+  async #waitPhotoTurn(deadline: number, gen: number): Promise<boolean> {
+    for (;;) {
+      const now = Date.now();
+      const until = Math.max(this.#photoNextAt, this.#photoRateLimitedUntil);
+      if (until <= now) {
+        if (gen !== this.#photoGen) return false;
+        this.#photoNextAt = now + PHOTO_SPACING_MS;
+        return true;
+      }
+      if (until >= deadline) return false;
+      await new Promise<void>(resolve => setTimeout(resolve, Math.min(until - now, 500)));
+      if (gen !== this.#photoGen) return false;
     }
   }
 
@@ -4266,6 +4343,8 @@ export class WhatsApp {
     for (const controller of [...this.#photoAborts]) controller.abort();
     this.#photoAborts.clear();
     this.#photoInflight.clear();
+    this.#photoNextAt = 0;
+    this.#photoRateLimitedUntil = 0;
     this.#photoCache = { entries: {} };
     const waiters = this.#photoWaiters.splice(0);
     for (const settle of waiters) settle(false);
@@ -4330,13 +4409,20 @@ export class WhatsApp {
 type PhotoCacheEntry = { missing: boolean; file?: string; expires: number };
 
 const PHOTO_DIR = 'profile-photos';
-const PHOTO_TTL_MS = 5 * 60 * 1000;
+// Profile pictures stay cached across restarts for a day; contact picture
+// notifications and our own edits evict them sooner. The old five minute TTL
+// forced every launch to refetch every visible chat.
+const PHOTO_TTL_MS = 24 * 60 * 60 * 1000;
 const PHOTO_MISSING_TTL_MS = 5 * 60 * 1000;
-const PHOTO_TOTAL_MS = 8_000;
+const PHOTO_TOTAL_MS = 20_000;
 const PHOTO_QUERY_MS = 5_000;
 const PHOTO_FETCH_MS = 5_000;
 const PHOTO_MAX_BYTES = 2 * 1024 * 1024;
-const PHOTO_MAX_CONCURRENT = 4;
+const PHOTO_MAX_CONCURRENT = 2;
+const PHOTO_SPACING_MS = 100;
+const PHOTO_RETRY_BASE_MS = 250;
+const PHOTO_RATE_LIMIT_PAUSE_MS = 1_000;
+const PHOTO_LOOKUP_ATTEMPTS = 3;
 const PHOTO_MAX_ENTRIES = 2048;
 const PHOTO_HOST = 'pps.whatsapp.net';
 const PHOTO_TYPES: Record<string, string> = {
@@ -4423,6 +4509,27 @@ function mediaStatus(error: unknown): number | undefined {
   const candidate = error as { output?: { statusCode?: unknown }; status?: unknown; statusCode?: unknown };
   const status = candidate.output?.statusCode ?? candidate.status ?? candidate.statusCode;
   return typeof status === 'number' ? status : undefined;
+}
+
+function photoStatus(error: unknown): number | undefined {
+  if (typeof error !== 'object' || error === null) return undefined;
+  const candidate = error as {
+    data?: unknown; code?: unknown; status?: unknown; statusCode?: unknown;
+    output?: { statusCode?: unknown; payload?: { code?: unknown } };
+  };
+  for (const value of [candidate.data, candidate.code, candidate.output?.statusCode, candidate.status, candidate.statusCode, candidate.output?.payload?.code]) {
+    if (typeof value === 'number' && Number.isInteger(value)) return value;
+    if (typeof value === 'string' && /^\d{3}$/.test(value)) return Number(value);
+  }
+  return undefined;
+}
+
+function isPhotoRateLimited(error: unknown): boolean {
+  if (photoStatus(error) === 429) return true;
+  const message = typeof error === 'string'
+    ? error
+    : error instanceof Error ? error.message : '';
+  return /rate[-_ ]?(?:over)?limit|too many profiles|too many requests|\b429\b/i.test(message);
 }
 
 function isPhotoDenied(error: unknown): boolean {

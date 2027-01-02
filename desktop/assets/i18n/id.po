@@ -6237,9 +6237,9 @@ msgstr "Batal (Escape)"
 msgid "A native WhatsApp client."
 msgstr "Klien WhatsApp native."
 
-#: src/ui/login.rs:93 src/ui/mod.rs:626
-msgid "Connecting to WhatsApp…"
-msgstr "Menghubungkan ke WhatsApp…"
+#: src/ui/login.rs:133 src/ui/mod.rs:642 src/ui/mod.rs:669 src/ui/mod.rs:949
+msgid "Syncing…"
+msgstr "Menyinkronkan…"
 
 #: src/ui/login.rs:100
 msgid "Linked. Waiting for your chats…"
@@ -6342,15 +6342,6 @@ msgstr "Tandai sebagai dibaca"
 #, rust-format
 msgid "Drop to send to {name}"
 msgstr "Lepaskan untuk mengirim ke {name}"
-
-#: src/ui/mod.rs:603
-#, rust-format
-msgid "Loading chat history… {percent}%"
-msgstr "Memuat riwayat chat… {percent}%"
-
-#: src/ui/mod.rs:606
-msgid "Loading chat history…"
-msgstr "Memuat riwayat chat…"
 
 #: src/ui/mod.rs:616
 #, rust-format
