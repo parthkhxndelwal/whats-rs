@@ -7,6 +7,8 @@
 //! profile's state directory. If the selected renderer cannot open a window,
 //! the other one is tried in the same process; when that fallback works its
 //! choice is saved to the marker so later launches skip the failing renderer.
+//! In builds that unwind panics, a panic before the window starts counts as a
+//! failed renderer too; release builds abort on panics (profile.release).
 
 use std::cell::Cell;
 use std::fmt::Display;
@@ -165,18 +167,79 @@ pub fn wgpu_options() -> eframe::egui_wgpu::WgpuConfiguration {
     }
 }
 
+/// A renderer panic before the window started, wrapped so the startup error
+/// dialog still recognizes it as a graphics failure.
+#[derive(Debug)]
+struct RendererPanic(String);
+
+impl Display for RendererPanic {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(
+            formatter,
+            "the renderer failed while opening the window: {}",
+            self.0
+        )
+    }
+}
+
+impl std::error::Error for RendererPanic {}
+
+/// One renderer attempt's failure: an eframe error, or a panic before the app
+/// creator ran (in builds that unwind panics; release builds abort).
+#[derive(Debug)]
+enum AttemptError {
+    Error(eframe::Error),
+    Panicked(String),
+}
+
+impl Display for AttemptError {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Error(error) => error.fmt(formatter),
+            Self::Panicked(text) => {
+                write!(
+                    formatter,
+                    "the renderer failed while opening the window: {text}"
+                )
+            }
+        }
+    }
+}
+
+impl AttemptError {
+    fn is_graphics(&self) -> bool {
+        match self {
+            Self::Error(error) => is_graphics_failure(error),
+            Self::Panicked(_) => true,
+        }
+    }
+}
+
+impl From<AttemptError> for eframe::Error {
+    fn from(error: AttemptError) -> Self {
+        match error {
+            AttemptError::Error(error) => error,
+            AttemptError::Panicked(text) => {
+                Self::AppCreation(Box::new(RendererPanic(text)))
+            }
+        }
+    }
+}
+
 /// Whether eframe stopped because the graphics driver could not open or draw
 /// the window with any renderer: no pixel format, context, adapter or surface
-/// only. Other startup errors (directories, logging, a busy profile) must not
-/// trigger a renderer retry.
+/// only. A panic from a renderer before the window started is classified the
+/// same way. Other startup errors (directories, logging, a busy profile) must
+/// not trigger a renderer retry.
 pub fn is_graphics_failure(error: &eframe::Error) -> bool {
-    matches!(
-        error,
+    match error {
         eframe::Error::Wgpu(_)
-            | eframe::Error::Glutin(_)
-            | eframe::Error::NoGlutinConfigs(..)
-            | eframe::Error::OpenGL(_)
-    )
+        | eframe::Error::Glutin(_)
+        | eframe::Error::NoGlutinConfigs(..)
+        | eframe::Error::OpenGL(_) => true,
+        eframe::Error::AppCreation(error) => error.downcast_ref::<RendererPanic>().is_some(),
+        _ => false,
+    }
 }
 
 fn panic_text(payload: &(dyn std::any::Any + Send)) -> String {
@@ -257,25 +320,24 @@ pub fn run_native<'app>(
             };
             // wgpu can panic when its surface cannot be configured, which is
             // one more renderer that cannot draw when no window started yet.
+            // Release builds abort on panics (profile.release); this catch
+            // only serves builds that unwind.
             let outcome =
                 std::panic::catch_unwind(AssertUnwindSafe(|| {
                     eframe::run_native(crate::APP_NAME, native, creator)
                 }));
             match outcome {
-                Ok(result) => (result, started.get()),
+                Ok(result) => (result.map_err(AttemptError::Error), started.get()),
                 Err(payload) if !started.get() => {
-                    let text = panic_text(&*payload);
-                    (
-                        Err(eframe::Error::AppCreation(io::Error::other(text).into())),
-                        false,
-                    )
+                    (Err(AttemptError::Panicked(panic_text(&*payload))), false)
                 }
                 Err(payload) => std::panic::resume_unwind(payload),
             }
         },
-        is_graphics_failure,
+        |error| error.is_graphics(),
     )
     .map(|_| ())
+    .map_err(eframe::Error::from)
 }
 
 #[cfg(test)]
@@ -388,6 +450,15 @@ mod tests {
         assert!(!is_graphics_failure(&eframe::Error::AppCreation(
             "not graphics".into()
         )));
+    }
+
+    #[test]
+    fn a_panic_before_the_window_started_is_a_graphics_failure() {
+        let attempt = AttemptError::Panicked("surface failed".into());
+        assert!(attempt.is_graphics());
+        let error: eframe::Error = attempt.into();
+        assert!(is_graphics_failure(&error));
+        assert!(error.to_string().contains("surface failed"));
     }
 
     #[test]

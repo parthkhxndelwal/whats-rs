@@ -607,7 +607,7 @@ fn startup_failure_text(
     let summary = if graphics {
         i18n::gettext(
             locale,
-            "whats-rs could not start because the graphics driver could not draw its window with OpenGL 2.1 or newer, Vulkan or DirectX 12.\n\nInstall the current driver from the maker of the graphics chip (Intel, AMD or NVIDIA). The Microsoft Basic Display Adapter, some virtual machines and some remote desktop sessions offer no usable graphics driver.",
+            "whats-rs could not start because the graphics driver does not offer OpenGL 2.1 or newer, which whats-rs needs to draw its window.\n\nInstall the current driver from the maker of the graphics chip (Intel, AMD or NVIDIA). The Microsoft Basic Display Adapter, some virtual machines and some remote desktop sessions offer no usable OpenGL.",
         )
         .into_owned()
     } else {
@@ -1360,7 +1360,7 @@ mod startup_failure_tests {
             &error.to_string(),
             std::path::Path::new("whats-rs.log"),
         );
-        assert!(text.contains("OpenGL 2.1 or newer, Vulkan or DirectX 12"));
+        assert!(text.contains("OpenGL 2.1 or newer"));
         assert!(text.contains("There was no valid format for the surface at all."));
     }
 
