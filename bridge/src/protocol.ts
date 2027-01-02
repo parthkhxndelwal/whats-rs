@@ -112,7 +112,7 @@ export interface Message {
   link?: Link;
   /** People mentioned in `text`; WhatsApp writes @number placeholders that clients replace with names. */
   mentions?: Mention[];
-  /** The vCard of a single contact; older frames only have its display name in text. */
+  /** The vCards of the shared contacts, one after another; older frames only have the display name in text. */
   vcard?: string;
   /** Display-only actions; selection IDs are resolved from the stored message. */
   interactive?: InteractiveButton[];

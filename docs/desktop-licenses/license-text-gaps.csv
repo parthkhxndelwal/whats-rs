@@ -1,10 +1,10 @@
 name,version,scope,license_raw,license_normalized,source,repository,review_notes
 accesskit,0.25.2,runtime,MIT OR Apache-2.0,MIT OR Apache-2.0,registry+https://github.com/rust-lang/crates.io-index,https://github.com/AccessKit/accesskit,
-rtc-datachannel,0.21.1,runtime,MIT/Apache-2.0,MIT OR Apache-2.0,registry+https://github.com/rust-lang/crates.io-index,https://github.com/webrtc-rs/rtc,
 rtc-dtls,0.21.1,runtime,MIT/Apache-2.0,MIT OR Apache-2.0,registry+https://github.com/rust-lang/crates.io-index,https://github.com/webrtc-rs/rtc,
 rtc-sctp,0.21.1,runtime,MIT/Apache-2.0,MIT OR Apache-2.0,registry+https://github.com/rust-lang/crates.io-index,https://github.com/webrtc-rs/rtc,
 rtc-shared,0.21.1,runtime,MIT/Apache-2.0,MIT OR Apache-2.0,registry+https://github.com/rust-lang/crates.io-index,https://github.com/webrtc-rs/rtc,
 sonora-aec3,0.2.0,runtime,BSD-3-Clause,BSD-3-Clause,registry+https://github.com/rust-lang/crates.io-index,https://github.com/dignifiedquire/sonora,BSD-3-Clause metadata but no license file in crate payload; same copyright/license text is cached in sonora/LICENSE (WebRTC Project Authors etc.); preserve notice.
+spirv,0.4.0+sdk-1.4.341.0,runtime,Apache-2.0,Apache-2.0,registry+https://github.com/rust-lang/crates.io-index,https://github.com/gfx-rs/rspirv,
 symphonia,0.5.5,runtime,MPL-2.0,MPL-2.0,registry+https://github.com/rust-lang/crates.io-index,https://github.com/pdeljanov/Symphonia,MPL-2.0 package payload lacks a license file (symphonia crate family). Include MPL-2.0 text and source availability/offer for covered files.
 symphonia-bundle-mp3,0.5.5,runtime,MPL-2.0,MPL-2.0,registry+https://github.com/rust-lang/crates.io-index,https://github.com/pdeljanov/Symphonia,MPL-2.0 package payload lacks a license file (symphonia crate family). Include MPL-2.0 text and source availability/offer for covered files.
 symphonia-codec-aac,0.5.5,runtime,MPL-2.0,MPL-2.0,registry+https://github.com/rust-lang/crates.io-index,https://github.com/pdeljanov/Symphonia,MPL-2.0 package payload lacks a license file. Include MPL-2.0 text and source availability/offer; review AAC patent/licensing position separately (not legal clearance).
@@ -15,10 +15,10 @@ symphonia-format-isomp4,0.5.5,runtime,MPL-2.0,MPL-2.0,registry+https://github.co
 symphonia-format-ogg,0.5.5,runtime,MPL-2.0,MPL-2.0,registry+https://github.com/rust-lang/crates.io-index,https://github.com/pdeljanov/Symphonia,MPL-2.0 package payload lacks a license file (symphonia crate family). Include MPL-2.0 text and source availability/offer for covered files.
 symphonia-format-riff,0.5.5,runtime,MPL-2.0,MPL-2.0,registry+https://github.com/rust-lang/crates.io-index,https://github.com/pdeljanov/Symphonia,MPL-2.0 package payload lacks a license file (symphonia crate family). Include MPL-2.0 text and source availability/offer for covered files.
 symphonia-metadata,0.5.5,runtime,MPL-2.0,MPL-2.0,registry+https://github.com/rust-lang/crates.io-index,https://github.com/pdeljanov/Symphonia,MPL-2.0 package payload lacks a license file (symphonia crate family). Include MPL-2.0 text and source availability/offer for covered files.
+rtc-datachannel,0.21.1,runtime,MIT/Apache-2.0,MIT OR Apache-2.0,registry+https://github.com/rust-lang/crates.io-index,https://github.com/webrtc-rs/rtc,
 rtc-crypto,0.21.1,runtime,MIT/Apache-2.0,MIT OR Apache-2.0,registry+https://github.com/rust-lang/crates.io-index,https://github.com/webrtc-rs/rtc,
-symphonia-utils-xiph,0.5.5,runtime,MPL-2.0,MPL-2.0,registry+https://github.com/rust-lang/crates.io-index,https://github.com/pdeljanov/Symphonia,MPL-2.0 package payload lacks a license file (symphonia crate family). Include MPL-2.0 text and source availability/offer for covered files.
 profiling,1.0.18,runtime,MIT OR Apache-2.0,MIT OR Apache-2.0,registry+https://github.com/rust-lang/crates.io-index,https://github.com/aclysma/profiling,
-oncemutex,0.1.1,runtime,MIT/Apache-2.0,MIT OR Apache-2.0,registry+https://github.com/rust-lang/crates.io-index,https://github.com/reem/rust-once-mutex.git,
+openh264,0.9.10,runtime,BSD-2-Clause,BSD-2-Clause,registry+https://github.com/rust-lang/crates.io-index,https://github.com/ralfbiedert/openh264-rs,BSD-2-Clause metadata but no license file in crate payload; upstream OpenH264 source in openh264-sys2/upstream/LICENSE is BSD-2-Clause. Source feature is active.
 accesskit_consumer,0.39.2,runtime,MIT OR Apache-2.0,MIT OR Apache-2.0,registry+https://github.com/rust-lang/crates.io-index,https://github.com/AccessKit/accesskit,
 accesskit_windows,0.35.2,runtime,MIT OR Apache-2.0,MIT OR Apache-2.0,registry+https://github.com/rust-lang/crates.io-index,https://github.com/AccessKit/accesskit,
 accesskit_winit,0.34.2,runtime,Apache-2.0,Apache-2.0,registry+https://github.com/rust-lang/crates.io-index,https://github.com/AccessKit/accesskit,
@@ -26,13 +26,14 @@ asn1-rs-impl,0.2.0,runtime,MIT/Apache-2.0,MIT OR Apache-2.0,registry+https://git
 audio-core,0.2.1,runtime,MIT OR Apache-2.0,MIT OR Apache-2.0,registry+https://github.com/rust-lang/crates.io-index,https://github.com/udoprog/audio,
 clipboard-win,5.4.3,runtime,BSL-1.0,BSL-1.0,registry+https://github.com/rust-lang/crates.io-index,https://github.com/DoumanAsh/clipboard-win,"BSL-1.0 metadata, but package payload has no license file. Obtain/include BSL-1.0 text and copyright notice; binary object-code exception noted for review."
 crc32c,0.6.8,runtime,Apache-2.0/MIT,Apache-2.0 OR MIT,registry+https://github.com/rust-lang/crates.io-index,https://github.com/zowens/crc32c,
+symphonia-utils-xiph,0.5.5,runtime,MPL-2.0,MPL-2.0,registry+https://github.com/rust-lang/crates.io-index,https://github.com/pdeljanov/Symphonia,MPL-2.0 package payload lacks a license file (symphonia crate family). Include MPL-2.0 text and source availability/offer for covered files.
 dasp_sample,0.11.0,runtime,MIT OR Apache-2.0,MIT OR Apache-2.0,registry+https://github.com/rust-lang/crates.io-index,https://github.com/rustaudio/sample.git,
-diesel_attribute_parser,0.1.0,runtime,MIT OR Apache-2.0,MIT OR Apache-2.0,registry+https://github.com/rust-lang/crates.io-index,https://github.com/diesel-rs/diesel/,
 egui_table,0.12.0,runtime,MIT OR Apache-2.0,MIT OR Apache-2.0,registry+https://github.com/rust-lang/crates.io-index,https://github.com/rerun-io/egui_crates,
 gl_generator,0.14.0,build-only,Apache-2.0,Apache-2.0,registry+https://github.com/rust-lang/crates.io-index,https://github.com/brendanzab/gl-rs/,
 khronos_api,3.1.0,build-only,Apache-2.0,Apache-2.0,registry+https://github.com/rust-lang/crates.io-index,https://github.com/brendanzab/gl-rs/,
 nokhwa-bindings-windows,0.4.6,runtime,Apache-2.0,Apache-2.0,registry+https://github.com/rust-lang/crates.io-index,https://github.com/l1npengtul/nokhwa,
 nokhwa-core,0.1.9,runtime,Apache-2.0,Apache-2.0,registry+https://github.com/rust-lang/crates.io-index,https://github.com/l1npengtul/nokhwa,
 nom-language,0.1.0,runtime+build,MIT,MIT,registry+https://github.com/rust-lang/crates.io-index,https://github.com/rust-bakery/nom,
-openh264,0.9.10,runtime,BSD-2-Clause,BSD-2-Clause,registry+https://github.com/rust-lang/crates.io-index,https://github.com/ralfbiedert/openh264-rs,BSD-2-Clause metadata but no license file in crate payload; upstream OpenH264 source in openh264-sys2/upstream/LICENSE is BSD-2-Clause. Source feature is active.
+oncemutex,0.1.1,runtime,MIT/Apache-2.0,MIT OR Apache-2.0,registry+https://github.com/rust-lang/crates.io-index,https://github.com/reem/rust-once-mutex.git,
+diesel_attribute_parser,0.1.0,runtime,MIT OR Apache-2.0,MIT OR Apache-2.0,registry+https://github.com/rust-lang/crates.io-index,https://github.com/diesel-rs/diesel/,
 tr,0.1.11,runtime+build,MIT,MIT,registry+https://github.com/rust-lang/crates.io-index,https://github.com/woboq/tr,

@@ -1813,12 +1813,12 @@ mod tests {
         };
         assert_eq!(links("see https://a.b/c?d=1."), vec!["https://a.b/c?d=1"]);
         assert_eq!(
-            links("go to spotifast.rocks!"),
-            vec!["https://spotifast.rocks"]
+            links("go to example.com!"),
+            vec!["https://example.com"]
         );
         assert_eq!(
-            links("mail hello@section8berlin.com or dm"),
-            vec!["mailto:hello@section8berlin.com"]
+            links("mail hello@example.com or dm"),
+            vec!["mailto:hello@example.com"]
         );
         assert_eq!(
             links("(www.rust-lang.org)"),
@@ -2091,8 +2091,8 @@ mod tests {
     fn links_are_what_a_scan_from_every_candidate_finds() {
         let mut texts: Vec<String> = [
             "see https://a.b/c?d=1.",
-            "go to spotifast.rocks!",
-            "mail hello@section8berlin.com or dm",
+            "go to example.com!",
+            "mail hello@example.com or dm",
             "(www.rust-lang.org)",
             "version 0.3.0 of main.rs and e.g. this",
             "abchttp://x",
@@ -2430,10 +2430,10 @@ mod monospace_tests {
     #[test]
     fn web_links_are_listed_once_without_mail_addresses_or_numbers() {
         assert_eq!(
-            links("see https://a.b/c, then spotifast.rocks and https://a.b/c again"),
-            vec!["https://a.b/c", "https://spotifast.rocks"]
+            links("see https://a.b/c, then example.com and https://a.b/c again"),
+            vec!["https://a.b/c", "https://example.com"]
         );
-        assert!(links("mail hello@section8berlin.com or nothing").is_empty());
+        assert!(links("mail hello@example.com or nothing").is_empty());
         assert!(links("version 0.3.0 of main.rs").is_empty());
         assert_eq!(
             links("call +1 555 123 4567 or see https://example.com"),

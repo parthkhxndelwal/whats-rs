@@ -6051,9 +6051,9 @@ msgstr "Cancelar (Escape)"
 msgid "A native WhatsApp client."
 msgstr "Un cliente nativo de WhatsApp."
 
-#: src/ui/login.rs:93 src/ui/mod.rs:626
-msgid "Connecting to WhatsApp…"
-msgstr "Conectando a WhatsApp…"
+#: src/ui/login.rs:133 src/ui/mod.rs:642 src/ui/mod.rs:669 src/ui/mod.rs:949
+msgid "Syncing…"
+msgstr "Sincronizando…"
 
 #: src/ui/login.rs:100
 msgid "Linked. Waiting for your chats…"
@@ -6153,15 +6153,6 @@ msgstr "Marcar todo como leído"
 #, rust-format
 msgid "Drop to send to {name}"
 msgstr "Suelta para enviar a {name}"
-
-#: src/ui/mod.rs:603
-#, rust-format
-msgid "Loading chat history… {percent}%"
-msgstr "Cargando el historial del chat… {percent} %"
-
-#: src/ui/mod.rs:606
-msgid "Loading chat history…"
-msgstr "Cargando el historial del chat…"
 
 #: src/ui/mod.rs:616
 #, rust-format

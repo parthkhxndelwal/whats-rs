@@ -5,7 +5,7 @@
 //! thread, archive, and folders.
 
 use std::cell::RefCell;
-use std::collections::{HashMap, HashSet};
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
@@ -99,6 +99,12 @@ pub struct Account {
     pub(crate) avatar_requests: HashSet<String>,
     pub(crate) avatars_full: HashMap<String, Option<PathBuf>>,
     pub(crate) avatar_full_requests: HashSet<String>,
+    /// Requests in flight over a reconnect whose late answer must not cache
+    /// "no picture" as the fresh connection's result.
+    pub(crate) avatar_stale_requests: HashSet<(String, bool)>,
+    /// Chats whose thumbnails wait their turn for a background fetch.
+    pub(crate) avatar_prefetch: VecDeque<String>,
+    pub(crate) avatar_prefetch_queued: HashSet<String>,
     /// When each picture was last revalidated, by id and size, so opening a
     /// chat again within `AVATAR_REVALIDATE` does not ask WhatsApp again.
     pub(crate) avatar_revalidations: HashMap<(String, bool), Instant>,
@@ -308,6 +314,9 @@ impl Account {
             avatar_requests: HashSet::new(),
             avatars_full: HashMap::new(),
             avatar_full_requests: HashSet::new(),
+            avatar_stale_requests: HashSet::new(),
+            avatar_prefetch: VecDeque::new(),
+            avatar_prefetch_queued: HashSet::new(),
             avatar_revalidations: HashMap::new(),
             played_told: HashSet::new(),
             download_progress: HashMap::new(),
@@ -483,6 +492,51 @@ impl Account {
             });
         }
         None
+    }
+
+    /// Queues a chat's thumbnail for the paced background fetch.
+    pub fn queue_avatar_prefetch(&mut self, id: &str) {
+        if !Self::supports_avatar_id(id)
+            || self.avatars.contains_key(id)
+            || self.avatar_requests.contains(id)
+            || !self.avatar_prefetch_queued.insert(id.to_owned())
+        {
+            return;
+        }
+        self.avatar_prefetch.push_back(id.to_owned());
+    }
+
+    /// Whether a chat id is one the photo lookup accepts. Channels and
+    /// broadcast lists use other picture paths and are left to their rows.
+    pub(crate) fn supports_avatar_id(id: &str) -> bool {
+        let Some((user, server)) = id.split_once('@') else {
+            return false;
+        };
+        (1..=64).contains(&user.len())
+            && user
+                .as_bytes()
+                .first()
+                .is_some_and(u8::is_ascii_alphanumeric)
+            && user.bytes().all(|byte| {
+                byte.is_ascii_alphanumeric() || matches!(byte, b'.' | b'_' | b':' | b'+' | b'-')
+            })
+            && matches!(server, "s.whatsapp.net" | "lid" | "g.us")
+    }
+
+    /// Starts queued thumbnail requests up to `max_in_flight`. Called each
+    /// frame once the link is up, so a long chat list fills in gradually
+    /// instead of bursting WhatsApp's profile-picture endpoint.
+    pub fn pump_avatar_prefetch(&mut self, max_in_flight: usize) {
+        while self.avatar_requests.len() < max_in_flight {
+            let Some(id) = self.avatar_prefetch.pop_front() else {
+                break;
+            };
+            self.avatar_prefetch_queued.remove(&id);
+            if self.avatars.contains_key(&id) || self.avatar_requests.contains(&id) {
+                continue;
+            }
+            self.avatar(&id);
+        }
     }
 
     /// Asks WhatsApp for a chat's picture again when the remembered copy is

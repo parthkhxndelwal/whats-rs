@@ -35,7 +35,7 @@ which runs its WhatsApp engine (`whatsapp-rust`) inside the same Rust process.
 whats-rs runs WhatsApp in the Node.js/Baileys child process instead, so its
 total is the sum of both processes.
 
-ZapFast's [published benchmarks](https://zapfast.rocks/benchmarks/) (Arch Linux,
+ZapFast's published benchmarks (Arch Linux,
 Hyprland, 1280 × 800, linked account with real chats, median of four paired
 runs, 15 September 2026) report **150.0 MB** idle PSS (143.1 MiB) for ZapFast
 0.13.1 and about **200 MB** idle for 0.16. That is a different OS, metric (PSS
