@@ -5,7 +5,7 @@
 //! thread, archive, and folders.
 
 use std::cell::RefCell;
-use std::collections::{HashMap, HashSet};
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
@@ -99,6 +99,9 @@ pub struct Account {
     pub(crate) avatar_requests: HashSet<String>,
     pub(crate) avatars_full: HashMap<String, Option<PathBuf>>,
     pub(crate) avatar_full_requests: HashSet<String>,
+    /// Chats whose thumbnails wait their turn for a background fetch.
+    pub(crate) avatar_prefetch: VecDeque<String>,
+    pub(crate) avatar_prefetch_queued: HashSet<String>,
     /// When each picture was last revalidated, by id and size, so opening a
     /// chat again within `AVATAR_REVALIDATE` does not ask WhatsApp again.
     pub(crate) avatar_revalidations: HashMap<(String, bool), Instant>,
@@ -308,6 +311,8 @@ impl Account {
             avatar_requests: HashSet::new(),
             avatars_full: HashMap::new(),
             avatar_full_requests: HashSet::new(),
+            avatar_prefetch: VecDeque::new(),
+            avatar_prefetch_queued: HashSet::new(),
             avatar_revalidations: HashMap::new(),
             played_told: HashSet::new(),
             download_progress: HashMap::new(),
@@ -483,6 +488,34 @@ impl Account {
             });
         }
         None
+    }
+
+    /// Queues a chat's thumbnail for the paced background fetch.
+    pub fn queue_avatar_prefetch(&mut self, id: &str) {
+        if id.is_empty()
+            || self.avatars.contains_key(id)
+            || self.avatar_requests.contains(id)
+            || !self.avatar_prefetch_queued.insert(id.to_owned())
+        {
+            return;
+        }
+        self.avatar_prefetch.push_back(id.to_owned());
+    }
+
+    /// Starts queued thumbnail requests up to `max_in_flight`. Called each
+    /// frame once the link is up, so a long chat list fills in gradually
+    /// instead of bursting WhatsApp's profile-picture endpoint.
+    pub fn pump_avatar_prefetch(&mut self, max_in_flight: usize) {
+        while self.avatar_requests.len() < max_in_flight {
+            let Some(id) = self.avatar_prefetch.pop_front() else {
+                break;
+            };
+            self.avatar_prefetch_queued.remove(&id);
+            if self.avatars.contains_key(&id) || self.avatar_requests.contains(&id) {
+                continue;
+            }
+            self.avatar(&id);
+        }
     }
 
     /// Asks WhatsApp for a chat's picture again when the remembered copy is

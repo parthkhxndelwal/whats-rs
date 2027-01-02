@@ -19785,7 +19785,7 @@ mod tests {
         let chat_header = ctx
             .data(|data| data.get_temp::<egui::Rect>(crate::ui::conversation::header_row_id()))
             .unwrap();
-        let banner = text_rect(&shapes, "Loading chat history");
+        let banner = text_rect(&shapes, "Syncing…");
         assert!(banner.left() >= chat_header.left());
         assert!(banner.top() >= chat_header.bottom());
         // The list-only layout retains the notice and its actions too.
@@ -19815,7 +19815,7 @@ mod tests {
         let header = ctx
             .data(|data| data.get_temp::<egui::Rect>(header_id))
             .unwrap();
-        assert!(text_rect(&shapes, "Loading chat history").top() >= header.bottom());
+        assert!(text_rect(&shapes, "Syncing…").top() >= header.bottom());
     }
 
     #[test]

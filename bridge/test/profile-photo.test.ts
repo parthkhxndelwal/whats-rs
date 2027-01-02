@@ -297,8 +297,25 @@ test('concurrent requests are bounded and duplicate requests are coalesced', asy
   };
   const results = await Promise.all(chats.map(chat => wa.profilePhoto({ chat })));
   assert.equal(results.filter(r => r.path).length, chats.length);
-  assert.ok(peak >= 2 && peak <= 4, `peak concurrency was ${peak}`);
+  assert.ok(peak >= 1 && peak <= 2, `peak concurrency was ${peak}`);
   assert.equal(sock.calls.length, chats.length);
+});
+
+test('rate-limited lookups pause and retry until the picture arrives', async () => {
+  sock.result = PHOTO_URL;
+  let calls = 0;
+  sock.handler = () => {
+    calls++;
+    if (calls < 3) throw Object.assign(new Error('rate-overlimit'), { statusCode: 429 });
+    return PHOTO_URL;
+  };
+  stubFetch(() => imageResponse());
+  const started = Date.now();
+  const result = await wa.profilePhoto({ chat: PEER });
+  assert.ok(result.path, 'the retry succeeds');
+  assert.equal(sock.calls.length, 3);
+  assert.ok(Date.now() - started >= 800, 'the read was paused before retrying');
+  assert.equal(fetchCalls.length, 1);
 });
 
 test('a hanging download is aborted at the time limit and leaves no file', async () => {
@@ -402,12 +419,12 @@ test('401 reset drains queued profile photo waiters promptly', async () => {
   sock.result = PHOTO_URL;
   const resolvers: ((res: Response) => void)[] = [];
   stubFetch(() => new Promise<Response>(resolve => { resolvers.push(resolve); }));
-  const chats = Array.from({ length: 4 }, (_, i) => `9198000020${String(i).padStart(2, '0')}@s.whatsapp.net`);
+  const chats = Array.from({ length: 2 }, (_, i) => `9198000020${String(i).padStart(2, '0')}@s.whatsapp.net`);
   const active = chats.map(chat => wa.profilePhoto({ chat }));
-  await until(() => resolvers.length === 4);
+  await until(() => resolvers.length === 2);
   const waiting = wa.profilePhoto({ chat: '919800002099@s.whatsapp.net' });
   await tick();
-  assert.equal(resolvers.length, 4, 'fifth lookup is queued for a concurrency slot');
+  assert.equal(resolvers.length, 2, 'third lookup is queued for a concurrency slot');
 
   const started = performance.now();
   sock.emit('connection.update', loggedOut());
@@ -423,5 +440,5 @@ test('401 reset drains queued profile photo waiters promptly', async () => {
   }
   assert.ok(performance.now() - started < 1_500, 'waiter settled without waiting for a slot timeout');
   for (const resolve of resolvers) resolve(imageResponse());
-  assert.deepEqual(await Promise.all(active), [{ path: null }, { path: null }, { path: null }, { path: null }]);
+  assert.deepEqual(await Promise.all(active), [{ path: null }, { path: null }]);
 });

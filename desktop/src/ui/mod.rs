@@ -39,7 +39,7 @@ mod viewfinder;
 mod voice_bar;
 pub mod widgets;
 
-use egui::{Align2, CornerRadius, Frame, Margin, Stroke, vec2};
+use egui::{Align2, CornerRadius, Frame, Margin, Stroke, Vec2, pos2, vec2};
 
 use crate::app::App;
 use crate::backend::LinkStatus;
@@ -622,28 +622,34 @@ fn drop_target(app: &mut App, ctx: &egui::Context) {
 /// and a button.
 const BANNER_MIN_CONTENT: f32 = 320.0;
 
+/// Whether the window is still connecting or catching up on history.
+fn syncing(app: &App) -> bool {
+    matches!(app.link, LinkStatus::Starting | LinkStatus::Connecting)
+        || (matches!(app.link, LinkStatus::Connected) && app.syncing)
+}
+
 fn banner(app: &mut App, ui: &mut egui::Ui) {
     let palette = app.palette;
     let update = app.update.clone();
-    let (icon, text, color, retry, download) = match &app.link {
+    // With whats-rs's drawn title bar the syncing status lives there, with
+    // its spinner at the right; do not also take a banner row for it.
+    if syncing(app) && theme::window_bar(ui.ctx()) > 0.0 {
+        return;
+    }
+    let (icon, text, color, retry, download, spinning) = match &app.link {
         LinkStatus::Connected if app.syncing => (
-            Icon::Refresh,
-            match app.sync_percent {
-                Some(percent) => {
-                    crate::i18n::gettext(app.locale, "Loading chat history… {percent}%")
-                        .replace("{percent}", &percent.to_string())
-                }
-                None => crate::i18n::gettext(app.locale, "Loading chat history…").into_owned(),
-            },
+            None,
+            crate::i18n::gettext(app.locale, "Syncing…").into_owned(),
             palette.accent,
             false,
             None,
+            true,
         ),
         LinkStatus::Connected if crate::updates::ENABLED && update.is_some() => {
             let update = update.as_ref().expect("checked above");
             let ready = matches!(app.update_download, crate::updates::DownloadState::Ready(_));
             (
-                if ready { Icon::Download } else { Icon::Info },
+                Some(if ready { Icon::Download } else { Icon::Info }),
                 if ready {
                     crate::i18n::gettext(app.locale, "whats-rs {version} is ready to restart")
                         .replace("{version}", &update.version)
@@ -654,37 +660,42 @@ fn banner(app: &mut App, ui: &mut egui::Ui) {
                 palette.accent,
                 false,
                 Some(update.url.clone()),
+                false,
             )
         }
         LinkStatus::Connected => return,
         LinkStatus::Starting | LinkStatus::Connecting => (
-            Icon::Refresh,
-            crate::i18n::gettext(app.locale, "Connecting to WhatsApp…").into_owned(),
+            None,
+            crate::i18n::gettext(app.locale, "Syncing…").into_owned(),
             palette.secondary,
             false,
             None,
+            true,
         ),
         LinkStatus::Disconnected { reason } => (
-            Icon::WifiOff,
+            Some(Icon::WifiOff),
             crate::i18n::gettext(app.locale, "Offline ({reason}). Reconnecting…")
                 .replace("{reason}", reason),
             palette.warning,
             true,
             None,
+            false,
         ),
         LinkStatus::Failed(message) | LinkStatus::KeyLost(message) => (
-            Icon::CircleAlert,
+            Some(Icon::CircleAlert),
             message.clone(),
             palette.danger,
             true,
             None,
+            false,
         ),
         LinkStatus::Unlinked { .. } | LinkStatus::LoggedOut => (
-            Icon::Smartphone,
+            Some(Icon::Smartphone),
             crate::i18n::gettext(app.locale, "Not linked to a phone").into_owned(),
             palette.warning,
             false,
             None,
+            false,
         ),
     };
     egui::Panel::top("banner")
@@ -711,14 +722,16 @@ fn banner(app: &mut App, ui: &mut egui::Ui) {
             };
             mirror::horizontal(ui, rtl, |ui| {
                 ui.add_space(start);
-                // Progress/connection events wake the window. A long history
-                // sync must not redraw every message just to spin this icon.
-                theme::icon(ui, icon, 15.0, color);
+                if let Some(icon) = icon {
+                    theme::icon(ui, icon, 15.0, color);
+                }
                 theme::text(ui, text, theme::medium(13.0), palette.text);
-                if retry || download.is_some() {
+                if spinning || retry || download.is_some() {
                     ui.with_layout(mirror::from_end(ui, egui::Align::Center), |ui| {
                         ui.add_space(end);
-                        if download.is_some() {
+                        if spinning {
+                            theme::spinner(ui, 15.0, color);
+                        } else if download.is_some() {
                             if theme::soft_button(
                                 ui,
                                 &palette,
@@ -932,6 +945,28 @@ fn window_bar(app: &App, ui: &mut egui::Ui) {
                 egui::pos2(bar.left() + MARGIN + LOGO / 2.0, bar.center().y),
                 LOGO,
             );
+            if syncing(app) && !app.app_lock.is_locked() {
+                let label = crate::i18n::gettext(app.locale, "Syncing…");
+                let galley = ui
+                    .painter()
+                    .bidi_layout_no_wrap(label.into_owned(), theme::medium(12.5), palette.secondary);
+                let left = bar.left() + MARGIN + LOGO + 8.0;
+                ui.painter().galley(
+                    pos2(left, bar.center().y - galley.size().y / 2.0),
+                    galley,
+                    palette.secondary,
+                );
+                let buttons = if cfg!(windows) {
+                    3.0 * theme::WINDOW_BUTTON
+                } else {
+                    theme::caption_footprint(ui.ctx()).right
+                };
+                let spinner = egui::Rect::from_center_size(
+                    pos2(bar.right() - buttons - 20.0, bar.center().y),
+                    Vec2::splat(15.0),
+                );
+                theme::paint_spinner(ui, spinner, 15.0, palette.accent);
+            }
         });
 }
 
@@ -1524,7 +1559,7 @@ mod idle_tests {
     }
 
     #[test]
-    fn history_sync_banner_does_not_animate_the_idle_window() {
+    fn history_sync_banner_shows_a_syncing_loader() {
         let root = tempfile::tempdir().unwrap();
         let mut app = App::headless(
             crate::paths::AppDirs::under(root.path()),
@@ -1554,10 +1589,79 @@ mod idle_tests {
             output.textures_delta.clear();
         }
         assert!(
-            delay > std::time::Duration::from_millis(100),
-            "sync banner requested {delay:?}: {:?}",
+            delay <= std::time::Duration::from_millis(100),
+            "syncing spinner should animate, requested {delay:?}: {:?}",
             ctx.repaint_causes()
         );
+    }
+
+    #[test]
+    fn the_title_bar_shows_syncing_with_a_spinner() {
+        let root = tempfile::tempdir().unwrap();
+        let mut app = App::headless(
+            crate::paths::AppDirs::under(root.path()),
+            crate::settings::Settings::default(),
+        )
+        .0;
+        app.link = LinkStatus::Connecting;
+        let ctx = egui::Context::default();
+        theme::install(&ctx);
+        fn collect(shape: &egui::Shape, out: &mut String) {
+            match shape {
+                egui::Shape::Text(text) => out.push_str(text.galley.text()),
+                egui::Shape::Vec(shapes) => {
+                    for shape in shapes {
+                        collect(shape, out);
+                    }
+                }
+                _ => {}
+            }
+        }
+        let mut text = String::new();
+        let mut delay = std::time::Duration::ZERO;
+        for index in 0..6 {
+            let mut output = ctx.run_ui(
+                egui::RawInput {
+                    time: Some(index as f64),
+                    screen_rect: Some(egui::Rect::from_min_size(
+                        egui::Pos2::ZERO,
+                        egui::vec2(1180.0, 780.0),
+                    )),
+                    ..Default::default()
+                },
+                |ui| window_bar(&app, ui),
+            );
+            delay = output.viewport_output[&egui::ViewportId::ROOT].repaint_delay;
+            text.clear();
+            for clipped in &output.shapes {
+                collect(&clipped.shape, &mut text);
+            }
+            output.textures_delta.clear();
+        }
+        assert!(text.contains("Syncing…"), "title bar text was {text:?}");
+        assert!(
+            delay <= std::time::Duration::from_millis(100),
+            "title bar spinner should animate, requested {delay:?}: {:?}",
+            ctx.repaint_causes()
+        );
+
+        app.link = LinkStatus::Connected;
+        let mut output = ctx.run_ui(
+            egui::RawInput {
+                time: Some(7.0),
+                screen_rect: Some(egui::Rect::from_min_size(
+                    egui::Pos2::ZERO,
+                    egui::vec2(1180.0, 780.0),
+                )),
+                ..Default::default()
+            },
+            |ui| window_bar(&app, ui),
+        );
+        text.clear();
+        for clipped in &output.shapes {
+            collect(&clipped.shape, &mut text);
+        }
+        assert!(!text.contains("Syncing…"), "settled title bar was {text:?}");
     }
 
     #[test]

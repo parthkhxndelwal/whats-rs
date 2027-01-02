@@ -130,7 +130,7 @@ fn body(app: &mut App, ui: &mut egui::Ui) {
             busy(
                 ui,
                 palette.accent,
-                &crate::i18n::gettext(locale, "Connecting to WhatsApp…"),
+                &crate::i18n::gettext(locale, "Syncing…"),
             );
         }
         LinkStatus::Connected | LinkStatus::Disconnected { .. } => {
