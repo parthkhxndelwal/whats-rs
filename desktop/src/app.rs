@@ -7721,17 +7721,28 @@ impl App {
                     .file_name()
                     .and_then(|name| name.to_str())
                     .is_some_and(|name| {
+                        let lower_hex = |bytes: &[u8]| {
+                            bytes
+                                .iter()
+                                .all(|byte| matches!(byte, b'0'..=b'9' | b'a'..=b'f'))
+                        };
+                        let known_extension = |extension: &[u8]| {
+                            extension == b".jpg"
+                                || extension == b".png"
+                                || extension == b".webp"
+                        };
                         let bytes = name.as_bytes();
-                        if bytes.len() < 36 {
-                            return false;
+                        if bytes.len() >= 36
+                            && lower_hex(&bytes[..32])
+                            && known_extension(&bytes[32..])
+                        {
+                            return true;
                         }
-                        let hex = bytes[..32]
-                            .iter()
-                            .all(|byte| matches!(byte, b'0'..=b'9' | b'a'..=b'f'));
-                        let extension = &bytes[32..];
-                        hex && (extension == b".jpg"
-                            || extension == b".png"
-                            || extension == b".webp")
+                        bytes.strip_prefix(b"full-").is_some_and(|rest| {
+                            rest.len() > 16
+                                && lower_hex(&rest[..16])
+                                && known_extension(&rest[16..])
+                        })
                     })
         };
         for path in [thumb.clone(), full.clone()].into_iter().chain(paths) {
@@ -33306,7 +33317,7 @@ mod tests {
         let bridge_dir = dirs.state.join("baileys").join("profile-photos");
         std::fs::create_dir_all(&bridge_dir).unwrap();
         let late_thumb = bridge_dir.join(format!("{:032x}.jpg", 1));
-        let late_full = bridge_dir.join(format!("{:032x}.webp", 2));
+        let late_full = bridge_dir.join(format!("full-{:016x}.webp", 2));
         std::fs::write(&late_thumb, b"late thumb").unwrap();
         std::fs::write(&late_full, b"late full").unwrap();
         let outside = tempfile::tempdir().unwrap();
