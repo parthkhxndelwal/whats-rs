@@ -5847,8 +5847,8 @@ msgstr ""
 msgid "A native WhatsApp client."
 msgstr ""
 
-#: src/ui/login.rs:93 src/ui/mod.rs:626
-msgid "Connecting to WhatsApp…"
+#: src/ui/login.rs:133 src/ui/mod.rs:642 src/ui/mod.rs:669 src/ui/mod.rs:949
+msgid "Syncing…"
 msgstr ""
 
 #: src/ui/login.rs:100
@@ -5944,15 +5944,6 @@ msgstr ""
 #: src/ui/mod.rs:582
 #, rust-format
 msgid "Drop to send to {name}"
-msgstr ""
-
-#: src/ui/mod.rs:603
-#, rust-format
-msgid "Loading chat history… {percent}%"
-msgstr ""
-
-#: src/ui/mod.rs:606
-msgid "Loading chat history…"
 msgstr ""
 
 #: src/ui/mod.rs:616

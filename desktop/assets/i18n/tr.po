@@ -6019,9 +6019,9 @@ msgstr "İptal (Escape)"
 msgid "A native WhatsApp client."
 msgstr "Yerel bir WhatsApp istemcisi."
 
-#: src/ui/login.rs:93 src/ui/mod.rs:626
-msgid "Connecting to WhatsApp…"
-msgstr "WhatsApp'a bağlanılıyor…"
+#: src/ui/login.rs:133 src/ui/mod.rs:642 src/ui/mod.rs:669 src/ui/mod.rs:949
+msgid "Syncing…"
+msgstr "Eşitleniyor…"
 
 #: src/ui/login.rs:100
 msgid "Linked. Waiting for your chats…"
@@ -6121,15 +6121,6 @@ msgstr "Tümünü okundu işaretle"
 #, rust-format
 msgid "Drop to send to {name}"
 msgstr "{name} kişisine göndermek için bırakın"
-
-#: src/ui/mod.rs:603
-#, rust-format
-msgid "Loading chat history… {percent}%"
-msgstr "Sohbet geçmişi yükleniyor… {percent}%"
-
-#: src/ui/mod.rs:606
-msgid "Loading chat history…"
-msgstr "Sohbet geçmişi yükleniyor…"
 
 #: src/ui/mod.rs:616
 #, rust-format

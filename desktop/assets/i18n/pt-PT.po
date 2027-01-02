@@ -6247,9 +6247,9 @@ msgstr "Cancelar (Esc)"
 msgid "A native WhatsApp client."
 msgstr "Um cliente nativo do WhatsApp."
 
-#: src/ui/login.rs:93 src/ui/mod.rs:626
-msgid "Connecting to WhatsApp…"
-msgstr "A ligar ao WhatsApp…"
+#: src/ui/login.rs:133 src/ui/mod.rs:642 src/ui/mod.rs:669 src/ui/mod.rs:949
+msgid "Syncing…"
+msgstr "A sincronizar…"
 
 #: src/ui/login.rs:100
 msgid "Linked. Waiting for your chats…"
@@ -6354,15 +6354,6 @@ msgstr "Marcar como lida"
 #, rust-format
 msgid "Drop to send to {name}"
 msgstr "Largue para enviar a {name}"
-
-#: src/ui/mod.rs:603
-#, rust-format
-msgid "Loading chat history… {percent}%"
-msgstr "A carregar o histórico de conversas… {percent}%"
-
-#: src/ui/mod.rs:606
-msgid "Loading chat history…"
-msgstr "A carregar o histórico de conversas…"
 
 #: src/ui/mod.rs:616
 #, rust-format

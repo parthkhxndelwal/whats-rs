@@ -6288,10 +6288,9 @@ msgstr "Отмена (Escape)"
 msgid "A native WhatsApp client."
 msgstr ""
 
-#: src/ui/login.rs:93 src/ui/mod.rs:626
-#, fuzzy
-msgid "Connecting to WhatsApp…"
-msgstr "Нет подключения к WhatsApp"
+#: src/ui/login.rs:133 src/ui/mod.rs:642 src/ui/mod.rs:669 src/ui/mod.rs:949
+msgid "Syncing…"
+msgstr "Синхронизация…"
 
 #: src/ui/login.rs:100
 msgid "Linked. Waiting for your chats…"
@@ -6393,16 +6392,6 @@ msgstr ""
 #, fuzzy, rust-format
 msgid "Drop to send to {name}"
 msgstr "Групповой аудиозвонок от {name}"
-
-#: src/ui/mod.rs:603
-#, fuzzy, rust-format
-msgid "Loading chat history… {percent}%"
-msgstr "Загрузка истории чата"
-
-#: src/ui/mod.rs:606
-#, fuzzy
-msgid "Loading chat history…"
-msgstr "Загрузка истории чата"
 
 #: src/ui/mod.rs:616
 #, rust-format
