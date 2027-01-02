@@ -4683,6 +4683,7 @@ impl App {
             | Dialog::Forward { chat, .. }
             | Dialog::PollResults { chat, .. }
             | Dialog::InteractiveList { chat, .. }
+            | Dialog::SharedContacts { chat, .. }
             | Dialog::MessageInfo { chat, .. }
             | Dialog::ConfirmRemoveMember { chat, .. }
             | Dialog::ConfirmCallWithoutProxy { chat, .. } => Some(chat),

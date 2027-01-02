@@ -82,6 +82,7 @@ pub fn show(app: &mut App, ctx: &egui::Context) {
                 Dialog::SendLocation(_) => 420.0,
                 Dialog::PollResults { .. }
                 | Dialog::InteractiveList { .. }
+                | Dialog::SharedContacts { .. }
                 | Dialog::MessageInfo { .. } => {
                     420.0_f32.min((ui.ctx().content_rect().width() - 64.0).max(180.0))
                 }
@@ -106,6 +107,9 @@ pub fn show(app: &mut App, ctx: &egui::Context) {
                     message,
                     button,
                 } => interactive_list(app, ui, &chat, &message, button),
+                Dialog::SharedContacts { chat, message } => {
+                    shared_contacts(app, ui, &chat, &message)
+                }
                 Dialog::Labels => super::labels::manager(app, ui, &palette),
                 Dialog::Shortcuts => shortcuts(app, ui),
                 Dialog::About => about(app, ui),
@@ -304,6 +308,109 @@ fn interactive_list(app: &mut App, ui: &mut egui::Ui, chat: &str, message: &str,
                     }
                 }
             });
+        });
+}
+
+/// Everyone in a message that shares several contacts, each with the actions
+/// a card for one person has.
+fn shared_contacts(app: &mut App, ui: &mut egui::Ui, chat: &str, message: &str) {
+    use super::{conversation, widgets};
+    const PICTURE: f32 = 40.0;
+
+    let palette = app.palette;
+    ui.horizontal(|ui| {
+        theme::text(
+            ui,
+            crate::i18n::gettext(app.locale, "Contacts"),
+            theme::semibold(18.0),
+            palette.text,
+        );
+        ui.with_layout(super::mirror::from_end(ui, Align::Center), |ui| {
+            if theme::icon_button(
+                ui,
+                Icon::X,
+                16.0,
+                palette.secondary,
+                palette.text,
+                &crate::i18n::gettext(app.locale, "Close"),
+            )
+            .clicked()
+            {
+                app.actions.push(Action::CloseDialog);
+            }
+        });
+    });
+    let Some(contacts) = app
+        .conversations
+        .get(chat)
+        .and_then(|c| c.message(message))
+        .map(|message| conversation::shared_contacts(ui.ctx(), message))
+        // A message deleted for everyone stays, without its contacts.
+        .filter(|contacts| !contacts.is_empty())
+    else {
+        app.actions.push(Action::CloseDialog);
+        return;
+    };
+    let height = widgets::dialog_scroll_height(ui);
+    egui::ScrollArea::vertical()
+        .id_salt(("shared-contacts", chat, message))
+        .max_height(height)
+        .show_rows(ui, PICTURE, contacts.len(), |ui, range| {
+            for index in range {
+                let contact = &contacts[index];
+                let person = contact.chat();
+                let picture = person.as_deref().and_then(|person| app.avatar(person));
+                let buttons = conversation::person_buttons(app.locale, &app.contacts, contact);
+                ui.push_id(index, |ui| {
+                    ui.horizontal(|ui| {
+                        widgets::avatar(
+                            ui,
+                            &palette,
+                            &contact.name,
+                            person.as_deref().unwrap_or(&contact.name),
+                            PICTURE,
+                            picture.as_deref(),
+                        );
+                        // Room for both buttons, so every name ends at one line.
+                        let room = (ui.available_width() - 88.0).max(1.0);
+                        let stacked = Layout::top_down(Align::Min);
+                        ui.allocate_ui_with_layout(vec2(room, PICTURE), stacked, |ui| {
+                            ui.set_min_width(room);
+                            ui.spacing_mut().item_spacing.y = 2.0;
+                            super::mirror::column(ui, |ui| {
+                                for (text, font, color) in [
+                                    (&contact.name, theme::medium(14.5), palette.text),
+                                    (
+                                        &conversation::shared_contact_number(contact),
+                                        theme::regular(12.5),
+                                        palette.secondary,
+                                    ),
+                                ] {
+                                    widgets::line(ui, text, font, color, room, 1).show(ui, color);
+                                }
+                            });
+                        });
+                        for (icon, button) in [Icon::MessageCircle, Icon::UserPlus]
+                            .into_iter()
+                            .zip(buttons)
+                        {
+                            if theme::icon_button(
+                                ui,
+                                icon,
+                                18.0,
+                                palette.secondary,
+                                palette.text,
+                                &format!("{}: {}", button.label, contact.name),
+                            )
+                            .clicked()
+                            {
+                                app.actions.extend(button.action);
+                                app.actions.push(Action::CloseDialog);
+                            }
+                        }
+                    });
+                });
+            }
         });
 }
 

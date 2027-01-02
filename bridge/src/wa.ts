@@ -20,7 +20,7 @@ import type { AnyMessageContent, Chat as WAChat, Contact as WAContact, GroupMeta
 import { CallCenter, voipManager } from './calls.ts';
 import { readPinnedChats } from './chat-pins.ts';
 import { callHistoryMessage, callHistoryRecord, inlineCallHistory } from './call-history.ts';
-import { checkNumber, contactContent, savePerson } from './contacts.ts';
+import { checkNumber, contactContent, savePerson, sharedCards } from './contacts.ts';
 import { browseCommunities, editGroup, groupAccess, groupCall, GroupFailure, groupId, groupLink, groupSnapshot, inspectCommunitySubgroup, inviteCode, invitePreview, memberIds, originalGroupInvite, privateGroupInvite, privateInviteAddress, supportsCommunityJoin } from './groups.ts';
 import { gifToMp4, listCallDevices, waveform } from './media.ts';
 import { actionableContent, interactiveButtons } from './interactive.ts';
@@ -606,7 +606,7 @@ export class WhatsApp {
         if (!dto.groupInvite.canJoin) this.#store.blockQuote(chat, dto.id);
         else if (this.#store.isQuoteBlocked(chat, dto.id)) dto.groupInvite.canJoin = false;
       }
-      const vcard = normalized?.contactMessage?.vcard;
+      const vcard = sharedCards(normalized);
       if (dto.kind === 'contact' && vcard) dto.vcard = vcard;
       // "Waiting" is only for what the app queued; it would send anything else again.
       if (attempt) {
