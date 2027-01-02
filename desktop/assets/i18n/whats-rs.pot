@@ -1653,6 +1653,13 @@ msgstr ""
 msgid "Message"
 msgstr ""
 
+#: src/ui/conversation.rs:12080
+#, rust-format
+msgid "{name} and {count} other contact"
+msgid_plural "{name} and {count} other contacts"
+msgstr[0] ""
+msgstr[1] ""
+
 #: src/ui/conversation.rs:11427
 #, rust-format
 msgid "{} page"

@@ -3540,12 +3540,19 @@ fn messages(app: &mut App, ui: &mut egui::Ui, chat: &Chat, under: f32) {
                 }
             }),
     );
-    // So does the person on a shared contact's card.
+    // So do the people on a shared contact's card.
     senders.extend(
         conversation
             .messages
             .iter()
-            .filter_map(|message| shared_contact(ui.ctx(), message)?.chat()),
+            .filter(|message| matches!(message.content, Content::Contact { .. }))
+            .flat_map(|message| {
+                shared_contacts(ui.ctx(), message)
+                    .iter()
+                    .take(CARD_PEOPLE)
+                    .filter_map(SharedContact::chat)
+                    .collect::<Vec<_>>()
+            }),
     );
     for sender in senders {
         let picture = app.avatar(&sender);
@@ -7152,6 +7159,8 @@ const CAROUSEL_CARD_WIDTH: f32 = 280.0;
 const SMALL_CARD_WIDTH: f32 = 280.0;
 /// The round picture on a card.
 const CARD_PICTURE: f32 = 48.0;
+/// How many people a card of several shared contacts pictures.
+const CARD_PEOPLE: usize = 2;
 /// The map on a location's card. Phones send it about 100 pixels wide, so a
 /// larger one only shows it blurred.
 const CARD_MAP: f32 = 72.0;
@@ -9720,11 +9729,11 @@ fn vcard_tel_preference(property: &str) -> Option<u8> {
     best
 }
 
-/// The first card of a shared contact, as the bubble uses it.
+/// One card of a shared contact message.
 #[derive(Debug, PartialEq)]
-struct SharedContact {
-    name: String,
-    /// The telephone number as the card writes it.
+pub(super) struct SharedContact {
+    pub(super) name: String,
+    /// The telephone number as the card writes it, empty when it has none.
     number: String,
     /// The WhatsApp account behind the number, in digits: the `waid`
     /// parameter WhatsApp adds, or a number written in international form.
@@ -9737,30 +9746,60 @@ struct SharedContact {
 
 impl SharedContact {
     /// The private chat with the person's WhatsApp account.
-    fn chat(&self) -> Option<String> {
+    pub(super) fn chat(&self) -> Option<String> {
         self.account
             .as_ref()
             .map(|account| format!("{account}@s.whatsapp.net"))
     }
 }
 
-/// The contact `message` shares, read from its card once and then kept: a
+/// The contacts `message` shares, read from their cards once and then kept: a
 /// card may carry a whole photo, too much to go through again every frame.
-fn shared_contact(ctx: &egui::Context, message: &Message) -> Option<Arc<SharedContact>> {
+pub(super) fn shared_contacts(ctx: &egui::Context, message: &Message) -> Arc<Vec<SharedContact>> {
     let Content::Contact {
         display_name,
         vcard,
     } = &message.content
     else {
-        return None;
+        return Arc::default();
     };
     let id = bubble_id(&message.chat, &message.id).with(("shared-contact", vcard.len()));
-    if let Some(known) = ctx.data(|data| data.get_temp::<Option<Arc<SharedContact>>>(id)) {
+    if let Some(known) = ctx.data(|data| data.get_temp::<Arc<Vec<SharedContact>>>(id)) {
         return known;
     }
-    let contact = shared_contact_details(vcard, display_name).map(Arc::new);
-    ctx.data_mut(|data| data.insert_temp(id, contact.clone()));
-    contact
+    let contacts = Arc::new(read_contacts(vcard, display_name));
+    ctx.data_mut(|data| data.insert_temp(id, contacts.clone()));
+    contacts
+}
+
+/// Every contact in `vcard`. In a list, someone without a number is kept, so
+/// that nobody is missing from it.
+fn read_contacts(vcard: &str, fallback_name: &str) -> Vec<SharedContact> {
+    let mut starts = Vec::new();
+    let mut at = 0;
+    for line in vcard.split_inclusive('\n') {
+        if line.trim_end().eq_ignore_ascii_case("BEGIN:VCARD") {
+            starts.push(at);
+        }
+        at += line.len();
+    }
+    if starts.len() < 2 {
+        return shared_contact_details(vcard, fallback_name)
+            .into_iter()
+            .collect();
+    }
+    let ends = starts.iter().skip(1).copied().chain([vcard.len()]);
+    starts
+        .iter()
+        .zip(ends)
+        .map(|(&start, end)| {
+            let mut contact = first_contact(&vcard[start..end], "");
+            if contact.name.is_empty() {
+                contact.name = shared_contact_number(&contact);
+            }
+            contact
+        })
+        .collect()
 }
 
 /// A vCard text value with its escapes undone.
@@ -9824,7 +9863,7 @@ fn vcard_tel_account(property: &str, value: &str) -> Option<String> {
 /// The number a contact card shows under its name: the WhatsApp account that
 /// **Message** and **Add contact** act on when there is one, even where the card's own
 /// telephone number differs, so the name cannot stand in for someone else.
-fn shared_contact_number(contact: &SharedContact) -> String {
+pub(super) fn shared_contact_number(contact: &SharedContact) -> String {
     contact
         .account
         .as_deref()
@@ -9832,6 +9871,10 @@ fn shared_contact_number(contact: &SharedContact) -> String {
 }
 
 fn shared_contact_details(vcard: &str, fallback_name: &str) -> Option<SharedContact> {
+    Some(first_contact(vcard, fallback_name)).filter(|contact| !contact.number.is_empty())
+}
+
+fn first_contact(vcard: &str, fallback_name: &str) -> SharedContact {
     let mut name = None;
     let mut first_name = None;
     let mut first_phone = None;
@@ -9889,16 +9932,19 @@ fn shared_contact_details(vcard: &str, fallback_name: &str) -> Option<SharedCont
             }
         }
     }
-    let (number, account) = preferred_phone.map(|(_, phone)| phone).or(first_phone)?;
+    let (number, account) = preferred_phone
+        .map(|(_, phone)| phone)
+        .or(first_phone)
+        .unwrap_or_default();
     let name = name
         .filter(|name| !name.is_empty())
         .unwrap_or_else(|| fallback_name.to_owned());
-    Some(SharedContact {
+    SharedContact {
         name,
         number,
         account,
         first_name,
-    })
+    }
 }
 
 /// Draws a message body and returns optional footer space on its last line.
@@ -12012,7 +12058,8 @@ fn card_disc(ui: &egui::Ui, palette: &Palette, own: bool, rect: Rect, icon: Icon
 }
 
 /// A shared contact as the phone shows it: the person's photo with the name
-/// beside it, and the number the buttons under them use.
+/// beside it, and the number the buttons under them use. Several share one
+/// card, named after the first.
 fn contact_card(
     ui: &mut egui::Ui,
     view: &View<'_>,
@@ -12021,32 +12068,63 @@ fn contact_card(
     width: f32,
 ) {
     let palette = view.palette;
-    let contact = shared_contact(ui.ctx(), message);
-    let name = contact
-        .as_ref()
-        .map_or(display_name, |contact| contact.name.as_str());
-    let number = contact.as_deref().map(shared_contact_number);
-    let chat = contact.as_ref().and_then(|contact| contact.chat());
+    let contacts = shared_contacts(ui.ctx(), message);
+    let first = contacts.first();
+    let name = first.map_or(display_name, |contact| contact.name.as_str());
+    let others = contacts.len().saturating_sub(1);
+    let title = if others == 0 {
+        name.to_owned()
+    } else {
+        crate::i18n::ngettext(
+            view.locale,
+            "{name} and {count} other contact",
+            "{name} and {count} other contacts",
+            others as u32,
+        )
+        .replace("{count}", &others.to_string())
+        .replace("{name}", name)
+    };
+    let number = first.filter(|_| others == 0).map(shared_contact_number);
     let details: Vec<_> = number.iter().map(String::as_str).collect();
-    card_head(ui, view, width, CARD_PICTURE, name, &details, |ui, rect| {
-        widgets::paint_avatar(
-            ui,
-            &palette,
-            rect,
-            name,
-            chat.as_deref().unwrap_or(name),
-            chat.as_ref()
-                .and_then(|chat| view.avatars.get(chat))
-                .and_then(|picture| picture.as_deref()),
-        );
-    });
+    card_head(
+        ui,
+        view,
+        width,
+        CARD_PICTURE,
+        &title,
+        &details,
+        |ui, rect| {
+            let person = |rect: Rect, contact: Option<&SharedContact>| {
+                let chat = contact.and_then(SharedContact::chat);
+                let name = contact.map_or(display_name, |contact| contact.name.as_str());
+                widgets::paint_avatar(
+                    ui,
+                    &palette,
+                    rect,
+                    name,
+                    chat.as_deref().unwrap_or(name),
+                    chat.as_ref()
+                        .and_then(|chat| view.avatars.get(chat))
+                        .and_then(|picture| picture.as_deref()),
+                );
+            };
+            if others == 0 {
+                person(rect, first);
+            } else {
+                // Two people overlap in the room of one picture.
+                let size = rect.size() * 0.7;
+                person(Rect::from_min_size(rect.max - size, size), contacts.get(1));
+                person(Rect::from_min_size(rect.min, size), first);
+            }
+        },
+    );
 }
 
 /// A button across the foot of a card. One without an action only says how
 /// things stand.
-struct CardButton {
-    label: std::borrow::Cow<'static, str>,
-    action: Option<Action>,
+pub(super) struct CardButton {
+    pub(super) label: std::borrow::Cow<'static, str>,
+    pub(super) action: Option<Action>,
 }
 
 /// What can be done with `message`'s card, across the foot of its bubble as
@@ -12143,30 +12221,46 @@ fn file_buttons(view: &View<'_>, message: &Message, media: &Media) -> Vec<CardBu
     vec![CardButton { label, action }]
 }
 
-/// A shared contact's buttons: write to the person, and save them unless they
-/// are known.
+/// A shared contact's buttons, or for several contacts one that lists them.
 fn contact_buttons(ui: &egui::Ui, view: &View<'_>, message: &Message) -> Vec<CardButton> {
+    match shared_contacts(ui.ctx(), message).as_slice() {
+        [] => Vec::new(),
+        [contact] => person_buttons(view.locale, view.contacts, contact),
+        _ => vec![CardButton {
+            label: crate::i18n::gettext(view.locale, "View all"),
+            action: Some(Action::ShowDialog(Dialog::SharedContacts {
+                chat: message.chat.clone(),
+                message: message.id.clone(),
+            })),
+        }],
+    }
+}
+
+/// What can be done with one shared contact: write to the person, and save
+/// them unless they are known.
+pub(super) fn person_buttons(
+    locale: crate::i18n::Locale,
+    contacts: &HashMap<String, crate::model::Contact>,
+    contact: &SharedContact,
+) -> Vec<CardButton> {
     use crate::i18n::gettext;
-    let Some(contact) = shared_contact(ui.ctx(), message) else {
-        return Vec::new();
-    };
     let (Some(account), Some(chat)) = (&contact.account, contact.chat()) else {
         return Vec::new();
     };
     let mut buttons = vec![CardButton {
-        label: gettext(view.locale, "Message"),
+        label: gettext(locale, "Message"),
         action: Some(Action::StartChat {
             id: chat.clone(),
             name: contact.name.clone(),
             dismiss_dialog: true,
         }),
     }];
-    if !view.contacts.contains_key(&chat) {
+    if !contacts.contains_key(&chat) {
         // Split where the card's first name ends, so a first name of several
         // words stays whole.
         let (first, last) = crate::util::editor_names(&contact.name, contact.first_name.as_deref());
         buttons.push(CardButton {
-            label: gettext(view.locale, "Add contact"),
+            label: gettext(locale, "Add contact"),
             action: Some(Action::NewContact {
                 phone: format!("+{account}"),
                 first,
@@ -15076,6 +15170,28 @@ END:VCARD"
             ),
             contact("Alice", "+15550101234", Some("15550101234"))
         );
+    }
+
+    #[test]
+    fn every_contact_of_a_shared_list_is_read_even_without_a_name_or_number() {
+        let list = "BEGIN:VCARD\r\nFN:Alice\r\nTEL:+15550101234\r\nEND:VCARD\r\nbegin:vcard\nTEL:+15550105678\nend:vcard\nBEGIN:VCARD\nFN:Carol\nEND:VCARD";
+        let expected = [
+            contact("Alice", "+15550101234", Some("15550101234")),
+            contact(
+                &crate::util::phone("15550105678"),
+                "+15550105678",
+                Some("15550105678"),
+            ),
+            contact("Carol", "", None),
+        ];
+        assert_eq!(
+            read_contacts(list, "3 contacts"),
+            expected.into_iter().flatten().collect::<Vec<_>>()
+        );
+        // One contact stays as it was, and one without a number is no list.
+        let alone = "BEGIN:VCARD\nFN:Carol\nEND:VCARD";
+        assert!(read_contacts(alone, "Carol").is_empty());
+        assert!(read_contacts("", "3 contacts").is_empty());
     }
 
     #[test]

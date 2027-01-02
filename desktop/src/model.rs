@@ -3638,6 +3638,11 @@ pub enum Dialog {
         message: String,
         button: usize,
     },
+    /// Everyone in a message that shares several contacts.
+    SharedContacts {
+        chat: ChatId,
+        message: String,
+    },
     /// Previews a group invite link before joining.
     JoinGroup,
     /// Confirms setting aside an archive whose key is gone.

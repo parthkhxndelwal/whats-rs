@@ -3017,6 +3017,42 @@ pub fn apply_flags(app: &mut App, page: Option<&str>) {
                     ]);
                 app.open_chat = Some(chat.into());
             }
+            "shared-contacts" | "shared-contacts-list" => {
+                let chat = SAMPLES[0].id;
+                let vcard = [
+                    ("Jordan Rivera", "15550002222"),
+                    ("Nora Quinn", "15550003333"),
+                    ("Leopold Park from the Sunday Hiking Group", "15550004444"),
+                ]
+                .map(|(name, account)| {
+                    format!(
+                        "BEGIN:VCARD\nVERSION:3.0\nFN:{name}\nTEL;TYPE=CELL;waid={account}:+{account}\nEND:VCARD"
+                    )
+                })
+                .join("\n");
+                let content = Content::Contact {
+                    display_name: "3 contacts".into(),
+                    vcard,
+                };
+                app.conversations
+                    .entry(chat.into())
+                    .or_default()
+                    .messages
+                    .push(message(
+                        chat,
+                        "shared-contacts",
+                        false,
+                        crate::util::now(),
+                        content,
+                    ));
+                app.open_chat = Some(chat.into());
+                if part == "shared-contacts-list" {
+                    app.dialog = Some(Dialog::SharedContacts {
+                        chat: chat.into(),
+                        message: "shared-contacts".into(),
+                    });
+                }
+            }
             "note-playing" => video_sample(app, Some("demo-note")),
             "interactive" | "interactive-media" => {
                 interactive_sample(app, part == "interactive-media")
@@ -11537,6 +11573,91 @@ mod tests {
         );
     }
 
+    /// A card of several contacts lists them all, and each can be written to
+    /// or saved from there.
+    #[test]
+    fn several_shared_contacts_are_all_listed_with_their_own_actions() {
+        let chat = SAMPLES[0].id;
+        let bubble = crate::ui::conversation::bubble_id(chat, "shared-contacts");
+        let (_, texts) = painted_texts("shared-contacts");
+        let title = "Jordan Rivera and 2 other contacts";
+        assert!(texts.iter().any(|(text, _)| text == title), "{texts:?}");
+        for label in [
+            "Message: Leopold Park from the Sunday Hiking Group",
+            "Add contact: Nora Quinn",
+        ] {
+            let mut app = app();
+            let ctx = egui::Context::default();
+            app.attach(&ctx);
+            apply_flags(&mut app, Some("shared-contacts"));
+            app.backend.record_demo_commands();
+            render(&mut app, &ctx);
+            render(&mut app, &ctx);
+            let click = |app: &mut App, at: egui::Pos2| {
+                let press = |pressed| egui::Event::PointerButton {
+                    pos: at,
+                    button: egui::PointerButton::Primary,
+                    pressed,
+                    modifiers: egui::Modifiers::NONE,
+                };
+                for events in [
+                    vec![egui::Event::PointerMoved(at)],
+                    vec![press(true)],
+                    vec![press(false)],
+                ] {
+                    render_events(app, &ctx, events);
+                }
+                render(app, &ctx);
+            };
+            let card_button = |index: usize| {
+                let id = bubble.with(("card-button", index)).with("rect");
+                ctx.data(|data| data.get_temp::<egui::Rect>(id))
+            };
+            assert!(card_button(1).is_none(), "the card only has View all");
+            click(&mut app, card_button(0).unwrap().center());
+            assert!(matches!(app.dialog, Some(Dialog::SharedContacts { .. })));
+            // Named after the person, so a screen reader can tell them apart.
+            let action = |label: &str| {
+                let id = crate::ui::focus::named_button(&ctx, label).expect(label);
+                ctx.read_response(id).expect(label).rect.center()
+            };
+            let columns = [
+                "Jordan Rivera",
+                "Nora Quinn",
+                "Leopold Park from the Sunday Hiking Group",
+            ]
+            .map(|person| {
+                ["Message", "Add contact"].map(|label| action(&format!("{label}: {person}")).x)
+            });
+            assert_eq!(columns, [columns[0]; 3], "a long name moves no button");
+            click(&mut app, action(label));
+            assert!(app.dialog.is_none(), "{label} leaves the list");
+            if label.starts_with("Message") {
+                assert_eq!(app.open_chat.as_deref(), Some("15550004444@s.whatsapp.net"));
+            } else {
+                assert!(app.backend.take_demo_commands().iter().any(|command| matches!(
+                    command,
+                    crate::backend::Command::NewContact { phone, full_name, .. }
+                        if phone.ends_with("15550003333") && full_name.as_deref() == Some("Nora Quinn")
+                )));
+            }
+        }
+    }
+
+    #[test]
+    fn the_list_of_shared_contacts_closes_when_its_message_is_deleted() {
+        let mut app = app();
+        let ctx = egui::Context::default();
+        app.attach(&ctx);
+        apply_flags(&mut app, Some("shared-contacts-list"));
+        render(&mut app, &ctx);
+        assert!(matches!(app.dialog, Some(Dialog::SharedContacts { .. })));
+        let messages = &mut app.conversations.get_mut(SAMPLES[0].id).unwrap().messages;
+        messages.last_mut().unwrap().content = Content::Revoked;
+        render(&mut app, &ctx);
+        assert!(app.dialog.is_none());
+    }
+
     /// Every card ends in buttons that share the whole foot of its bubble, and
     /// one that leads nowhere cannot be clicked.
     #[test]
@@ -12061,6 +12182,8 @@ mod tests {
             "video-playing",
             "video-expanded",
             "shared-contact",
+            "shared-contacts",
+            "shared-contacts-list",
             "note-playing",
             "empty",
             "rtl",
