@@ -26,6 +26,12 @@ const SATURATION: f32 = 1.3;
 /// A paint callback that frosts `rect`, the bottom `fade` points easing from
 /// blurred to sharp.
 pub fn shape(rect: egui::Rect, fade: f32) -> egui::Shape {
+    // The frosted blur is an egui_glow paint callback. The wgpu renderer
+    // keeps the header's translucent veil and pills without the blur until
+    // the shader has a wgpu port.
+    if crate::renderer::active_wgpu() {
+        return egui::Shape::Noop;
+    }
     egui::Shape::Callback(egui::PaintCallback {
         rect,
         callback: Arc::new(egui_glow::CallbackFn::new(move |info, painter| {

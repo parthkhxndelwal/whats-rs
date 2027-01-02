@@ -27,6 +27,11 @@ pub fn active() -> bool {
 /// cannot be added to a window later, so macOS replaces the window when a
 /// theme changes this choice.
 pub fn transparent_window(messages: bool, see_through: bool) -> bool {
+    // Keep wgpu surfaces opaque until transparency is verified across its
+    // backends; the opaque palette path draws the same layout.
+    if crate::renderer::active_wgpu() {
+        return false;
+    }
     (messages && platform::may_show_through())
         || (see_through && cfg!(any(target_os = "macos", target_os = "linux")))
 }

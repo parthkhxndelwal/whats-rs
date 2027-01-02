@@ -1217,6 +1217,17 @@
       "role": "supplemental-notice",
       "provenance": "Exact opening SQLite C comment block containing the public-domain blessing, extracted from cached sqlcipher-src sqlcipher/sqlite3.h (source file sha256 e36eb6ed4de77e56a633866a8f84ed339785662d0cf79cf099f420b638bf28ec; stored comment includes trailing newline).",
       "reason": "sqlcipher-src Cargo metadata names SQLite \"blessing\"; no standalone blessing file is shipped in the crate."
+    },
+    {
+      "name": "spirv",
+      "version": "0.4.0+sdk-1.4.341.0",
+      "noticePath": "Apache-2.0.txt",
+      "storedPath": "upstream/reference/Apache-2.0.txt",
+      "sha256": "a60eea817514531668d7e00765731449fe14d059d3249e0bc93b36de45f759f2",
+      "bytes": 10847,
+      "role": "supplemental-license",
+      "provenance": "Copied byte-for-byte from the standard Apache License 2.0 reference text already stored as upstream/reference/Apache-2.0.txt; package spirv 0.4.0+sdk-1.4.341.0 declares Apache-2.0 in Cargo metadata but its crate payload ships no license file.",
+      "reason": "Cargo metadata declares Apache-2.0 but the cached crate payload contains no license file."
     }
   ]
 }
