@@ -297,8 +297,150 @@ test('concurrent requests are bounded and duplicate requests are coalesced', asy
   };
   const results = await Promise.all(chats.map(chat => wa.profilePhoto({ chat })));
   assert.equal(results.filter(r => r.path).length, chats.length);
-  assert.ok(peak >= 2 && peak <= 4, `peak concurrency was ${peak}`);
+  assert.ok(peak >= 1 && peak <= 2, `peak concurrency was ${peak}`);
   assert.equal(sock.calls.length, chats.length);
+});
+
+test('rate-limited lookups pause and retry until the picture arrives', async () => {
+  sock.result = PHOTO_URL;
+  let calls = 0;
+  sock.handler = () => {
+    calls++;
+    if (calls < 3) throw Object.assign(new Error('rate-overlimit'), { statusCode: 429 });
+    return PHOTO_URL;
+  };
+  stubFetch(() => imageResponse());
+  const started = Date.now();
+  const result = await wa.profilePhoto({ chat: PEER });
+  assert.ok(result.path, 'the retry succeeds');
+  assert.equal(sock.calls.length, 3);
+  const elapsed = Date.now() - started;
+  assert.ok(elapsed >= 800 && elapsed < 6_000, `elapsed ${elapsed}ms`);
+  assert.equal(fetchCalls.length, 1);
+});
+
+test('lookups are spaced apart and at most two run at once', async () => {
+  stubFetch(() => imageResponse());
+  const times: number[] = [];
+  sock.handler = () => {
+    times.push(performance.now());
+    return PHOTO_URL;
+  };
+  await Promise.all([PEER, PEER2, GROUP].map(chat => wa.profilePhoto({ chat })));
+  assert.equal(times.length, 3);
+  for (let i = 1; i < times.length; i++) {
+    const gap = times[i]! - times[i - 1]!;
+    assert.ok(gap >= 75, `lookups ${i - 1} and ${i} were only ${gap.toFixed(1)}ms apart`);
+  }
+
+  let active = 0, peak = 0, started = 0;
+  const finish: (() => void)[] = [];
+  sock.handler = () => new Promise<string>(resolve => {
+    active++;
+    started++;
+    peak = Math.max(peak, active);
+    finish.push(() => {
+      active--;
+      resolve(PHOTO_URL);
+    });
+  });
+  const chats = ['919800003001@s.whatsapp.net', '919800003002@s.whatsapp.net', '919800003003@s.whatsapp.net'];
+  const jobs = chats.map(chat => wa.profilePhoto({ chat }));
+  await until(() => started === 2);
+  await new Promise(resolve => setTimeout(resolve, 250));
+  assert.equal(started, 2, 'the third lookup waits for a concurrency slot');
+  finish.shift()!();
+  await until(() => started === 3);
+  assert.equal(peak, 2);
+  while (finish.length) finish.shift()!();
+  const results = await Promise.all(jobs);
+  assert.ok(results.every(result => result.path));
+});
+
+test('lookup retries stop after three failures and release the slot', async () => {
+  stubFetch(() => imageResponse());
+  let calls = 0;
+  sock.handler = chat => {
+    if (chat === PEER) {
+      calls++;
+      throw new Error('temporary failure');
+    }
+    return PHOTO_URL;
+  };
+  await assert.rejects(wa.profilePhoto({ chat: PEER }), /profile photo unavailable/);
+  assert.equal(calls, 3);
+  const other = await wa.profilePhoto({ chat: PEER2 });
+  assert.ok(other.path, 'the slot is released after giving up');
+});
+
+test('a lookup on a lost socket is not retried without a stale picture', async () => {
+  sock.handler = () => {
+    sock.status = 'closed';
+    throw new Error('connection closed');
+  };
+  await assert.rejects(wa.profilePhoto({ chat: PEER }), /profile photo unavailable/);
+  assert.equal(sock.calls.length, 1, 'no retry is sent to the dead socket');
+});
+
+test('a rate limit on one chat pauses queued slot waiters too', async () => {
+  stubFetch(() => imageResponse());
+  const calls: { chat: string; at: number }[] = [];
+  const started = performance.now();
+  sock.handler = chat => {
+    calls.push({ chat, at: performance.now() - started });
+    if (chat === PEER && calls.filter(call => call.chat === PEER).length === 1) {
+      throw Object.assign(new Error('rate-overlimit'), { statusCode: 429 });
+    }
+    return PHOTO_URL;
+  };
+  const chats = [PEER, PEER2, GROUP];
+  const results = await Promise.all(chats.map(chat => wa.profilePhoto({ chat })));
+  assert.ok(results.every(result => result.path));
+  assert.equal(calls.length, 4, 'one refused lookup and three successful ones');
+  for (const call of calls.slice(1)) {
+    assert.ok(call.at >= 800, `${call.chat} asked during the pause after ${call.at.toFixed(1)}ms`);
+  }
+  for (let i = 2; i < calls.length; i++) {
+    const gap = calls[i]!.at - calls[i - 1]!.at;
+    assert.ok(gap >= 70, `spaced lookups ${i - 1} and ${i} were only ${gap.toFixed(1)}ms apart`);
+  }
+});
+
+test('fullPhoto waits for a photo lookup slot', async () => {
+  const releases: (() => void)[] = [];
+  const types: string[] = [];
+  sock.handler = (_chat, type) => new Promise<string>(resolve => {
+    types.push(type);
+    releases.push(() => resolve(PHOTO_URL));
+  });
+  stubFetch(() => imageResponse());
+  const first = wa.profilePhoto({ chat: PEER });
+  const second = wa.profilePhoto({ chat: PEER2 });
+  await until(() => types.length === 2);
+  const full = wa.fullPhoto({ chat: GROUP });
+  await new Promise(resolve => setTimeout(resolve, 250));
+  assert.deepEqual(types, ['preview', 'preview'], 'fullPhoto waits for a lookup slot');
+  releases.shift()!();
+  await until(() => types.includes('image'));
+  while (releases.length) releases.shift()!();
+  const results = await Promise.all([first, second, full]);
+  assert.ok(results.every(result => result.path));
+});
+
+test('fullPhoto honours the shared pause and retries a temporary failure', async () => {
+  stubFetch(() => imageResponse());
+  let imageCalls = 0;
+  sock.handler = (_chat, type) => {
+    if (type !== 'image') return PHOTO_URL;
+    imageCalls++;
+    if (imageCalls === 1) throw new Error('temporary failure');
+    return PHOTO_URL;
+  };
+  const started = performance.now();
+  const result = await wa.fullPhoto({ chat: PEER });
+  assert.ok(result.path);
+  assert.equal(imageCalls, 2);
+  assert.ok(performance.now() - started >= 180, 'the full lookup backed off before retrying');
 });
 
 test('a hanging download is aborted at the time limit and leaves no file', async () => {
@@ -402,12 +544,12 @@ test('401 reset drains queued profile photo waiters promptly', async () => {
   sock.result = PHOTO_URL;
   const resolvers: ((res: Response) => void)[] = [];
   stubFetch(() => new Promise<Response>(resolve => { resolvers.push(resolve); }));
-  const chats = Array.from({ length: 4 }, (_, i) => `9198000020${String(i).padStart(2, '0')}@s.whatsapp.net`);
+  const chats = Array.from({ length: 2 }, (_, i) => `9198000020${String(i).padStart(2, '0')}@s.whatsapp.net`);
   const active = chats.map(chat => wa.profilePhoto({ chat }));
-  await until(() => resolvers.length === 4);
+  await until(() => resolvers.length === 2);
   const waiting = wa.profilePhoto({ chat: '919800002099@s.whatsapp.net' });
   await tick();
-  assert.equal(resolvers.length, 4, 'fifth lookup is queued for a concurrency slot');
+  assert.equal(resolvers.length, 2, 'third lookup is queued for a concurrency slot');
 
   const started = performance.now();
   sock.emit('connection.update', loggedOut());
@@ -423,5 +565,5 @@ test('401 reset drains queued profile photo waiters promptly', async () => {
   }
   assert.ok(performance.now() - started < 1_500, 'waiter settled without waiting for a slot timeout');
   for (const resolve of resolvers) resolve(imageResponse());
-  assert.deepEqual(await Promise.all(active), [{ path: null }, { path: null }, { path: null }, { path: null }]);
+  assert.deepEqual(await Promise.all(active), [{ path: null }, { path: null }]);
 });

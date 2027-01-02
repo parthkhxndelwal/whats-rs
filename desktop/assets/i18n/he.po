@@ -5943,9 +5943,9 @@ msgstr "ביטול (Escape)"
 msgid "A native WhatsApp client."
 msgstr "לקוח וואטסאפ נייטיבי."
 
-#: src/ui/login.rs:93 src/ui/mod.rs:626
-msgid "Connecting to WhatsApp…"
-msgstr "בהתחברות לוואטסאפ…"
+#: src/ui/login.rs:133 src/ui/mod.rs:642 src/ui/mod.rs:669 src/ui/mod.rs:949
+msgid "Syncing…"
+msgstr "מסנכרן…"
 
 #: src/ui/login.rs:100
 msgid "Linked. Waiting for your chats…"
@@ -6041,15 +6041,6 @@ msgstr "סימון הכול כנקרא"
 #, rust-format
 msgid "Drop to send to {name}"
 msgstr "שחררו כדי לשלוח אל {name}"
-
-#: src/ui/mod.rs:603
-#, rust-format
-msgid "Loading chat history… {percent}%"
-msgstr "טעינת היסטוריית הצ'אט… {percent}%"
-
-#: src/ui/mod.rs:606
-msgid "Loading chat history…"
-msgstr "טעינת היסטוריית הצ'אט…"
 
 #: src/ui/mod.rs:616
 #, rust-format

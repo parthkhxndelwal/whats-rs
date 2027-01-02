@@ -6148,10 +6148,9 @@ msgstr "取消（Escape）"
 msgid "A native WhatsApp client."
 msgstr ""
 
-#: src/ui/login.rs:93 src/ui/mod.rs:626
-#, fuzzy
-msgid "Connecting to WhatsApp…"
-msgstr "未連線至 WhatsApp"
+#: src/ui/login.rs:133 src/ui/mod.rs:642 src/ui/mod.rs:669 src/ui/mod.rs:949
+msgid "Syncing…"
+msgstr "正在同步…"
 
 #: src/ui/login.rs:100
 msgid "Linked. Waiting for your chats…"
@@ -6253,16 +6252,6 @@ msgstr ""
 #, fuzzy, rust-format
 msgid "Drop to send to {name}"
 msgstr "來自 {name} 的群組語音通話"
-
-#: src/ui/mod.rs:603
-#, fuzzy, rust-format
-msgid "Loading chat history… {percent}%"
-msgstr "正在載入對話記錄"
-
-#: src/ui/mod.rs:606
-#, fuzzy
-msgid "Loading chat history…"
-msgstr "正在載入對話記錄"
 
 #: src/ui/mod.rs:616
 #, rust-format
