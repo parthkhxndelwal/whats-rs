@@ -6,28 +6,28 @@
   "generated_by": "docs/desktop-licenses/generate-inventory.ps1",
   "cargo_version": "cargo 1.100.1 (3acc79c0c 2026-11-05)",
   "desktop_rust_toolchain_channel": "1.100.1",
-  "cargo_toml_sha256": "b858b7af792b11975e4c800c662b7f267fe2e98a5e5173113a4626cf1172a291",
-  "cargo_lock_sha256": "828e67115cf231518fe2512af0fafb8744ecbc318cc3ddaadc98ce53f95e6ec5",
+  "cargo_toml_sha256": "800625d6ef4f5596849f7895520e2539b5fa9bac7992da209516d51c59be71b4",
+  "cargo_lock_sha256": "2334ac929165b4f7348b66006f596fec322e264cc5ba1ec550a3a188257215f9",
   "commands": [
     "$HOME/.cargo/bin/cargo.exe metadata --locked --offline --format-version 1 --filter-platform x86_64-pc-windows-msvc",
     "$HOME/.cargo/bin/cargo.exe tree --locked --offline --target x86_64-pc-windows-msvc --edges normal,build --prefix none --format \"{p}\""
   ],
   "counts": {
-    "lockfile_packages": 881,
-    "metadata_packages": 617,
-    "active_in_cargo_tree": 578,
-    "metadata_only": 39,
-    "runtime_normal_edges": 549,
-    "runtime_only_packages": 493,
+    "lockfile_packages": 899,
+    "metadata_packages": 628,
+    "active_in_cargo_tree": 606,
+    "metadata_only": 22,
+    "runtime_normal_edges": 577,
+    "runtime_only_packages": 521,
     "runtime_and_build_packages": 56,
     "build_only_packages": 29,
-    "active_missing_license_text_in_cache": 37
+    "active_missing_license_text_in_cache": 38
   },
   "active_license_expression_counts": {
-    "MIT OR Apache-2.0": 286,
-    "MIT": 117,
-    "Apache-2.0 OR MIT": 49,
-    "Apache-2.0": 18,
+    "MIT OR Apache-2.0": 306,
+    "MIT": 119,
+    "Apache-2.0 OR MIT": 53,
+    "Apache-2.0": 20,
     "Unicode-3.0": 18,
     "BSD-3-Clause": 17,
     "Unlicense OR MIT": 15,
@@ -60,11 +60,10 @@
     "Zlib OR MIT OR Apache-2.0": 1
   },
   "metadata_only_license_expression_counts": {
-    "MIT OR Apache-2.0": 26,
-    "MIT": 5,
-    "Apache-2.0 OR MIT": 3,
-    "Apache-2.0": 2,
-    "Unlicense OR MIT": 2,
+    "MIT OR Apache-2.0": 13,
+    "MIT": 4,
+    "Unlicense OR MIT": 3,
+    "Apache-2.0": 1,
     "Zlib OR Apache-2.0 OR MIT": 1
   }
 }

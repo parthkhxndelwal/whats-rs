@@ -4,7 +4,7 @@
 
 No build, link, test, or packaging command was run for this inventory. It was produced offline from `desktop/Cargo.lock`, `desktop/Cargo.toml`, locked Cargo metadata, the local Cargo source cache, and read-only inspection of cached package files.
 
-**Implementation update:** [`packaging/desktop-crate-notices.ps1`](../../packaging/desktop-crate-notices.ps1) assembles cached crate notices, the verified pinned upstream texts in [`upstream-sources.json`](upstream-sources.json), exact MPL-2.0 `.crate` archives plus extracted sources and a source availability notice, `DISCLOSURES.md`, and a manifest with explicit gaps and shipped disclosures (`schemaVersion` 2; keys renamed from `legalReviewItems` to `disclosures`). [`packaging/package-desktop.ps1`](../../packaging/package-desktop.ps1) runs it into `desktop-crates/` inside the staged preview and **fails closed by default** when explicit notice/source gaps remain (`-FailOnGaps`); with the current corpus gaps are 0, so default packaging succeeds and ships the 15 disclosures without blocking on them. [`packaging/desktop-notices.ps1`](../../packaging/desktop-notices.ps1) includes root `README.md` with the unofficial-client/WhatsApp trademark disclaimer in the packaged notice bundle. `-LocalSmokeOnly` remains for candidate bridges (`BAILEYS-PREVIEW.txt`) and synthetic smoke-only artifacts, producing a distinctly named, non-distributable smoke ZIP with `LOCAL-SMOKE-ONLY.txt` and the manifest records included. [`UPSTREAM-NOTICES.md`](UPSTREAM-NOTICES.md) records the closure of all 37 baseline cache gaps, including exact locked-archive provenance for `crc32c 0.6.8`, `oncemutex 0.1.1` and `openh264 0.9.10`: `crc32c` now includes the maintainer's later same-version license texts and pinned zlib notices; `oncemutex` and the `openh264` wrapper now include verbatim metadata/README attribution records and pinned SPDX license texts (MIT/BSD-2-Clause templates retain their copyright placeholders because no upstream copyright notice was published; no copyright claims were invented). The explicit notice/source gap list for the locked graph is now empty, the 15 patent/attribution/provenance disclosures below are shipped with the bundle, and this is still not legal clearance.
+**Implementation update:** [`packaging/desktop-crate-notices.ps1`](../../packaging/desktop-crate-notices.ps1) assembles cached crate notices, the verified pinned upstream texts in [`upstream-sources.json`](upstream-sources.json), exact MPL-2.0 `.crate` archives plus extracted sources and a source availability notice, `DISCLOSURES.md`, and a manifest with explicit gaps and shipped disclosures (`schemaVersion` 2; keys renamed from `legalReviewItems` to `disclosures`). [`packaging/package-desktop.ps1`](../../packaging/package-desktop.ps1) runs it into `desktop-crates/` inside the staged preview and **fails closed by default** when explicit notice/source gaps remain (`-FailOnGaps`); with the current corpus gaps are 0, so default packaging succeeds and ships the 15 disclosures without blocking on them. [`packaging/desktop-notices.ps1`](../../packaging/desktop-notices.ps1) includes root `README.md` with the unofficial-client/WhatsApp trademark disclaimer in the packaged notice bundle. `-LocalSmokeOnly` remains for candidate bridges (`BAILEYS-PREVIEW.txt`) and synthetic smoke-only artifacts, producing a distinctly named, non-distributable smoke ZIP with `LOCAL-SMOKE-ONLY.txt` and the manifest records included. [`UPSTREAM-NOTICES.md`](UPSTREAM-NOTICES.md) records the closure of all 37 pinned-source baseline cache gaps, including exact locked-archive provenance for `crc32c 0.6.8`, `oncemutex 0.1.1` and `openh264 0.9.10`: `crc32c` now includes the maintainer's later same-version license texts and pinned zlib notices; `oncemutex` and the `openh264` wrapper now include verbatim metadata/README attribution records and pinned SPDX license texts (MIT/BSD-2-Clause templates retain their copyright placeholders because no upstream copyright notice was published; no copyright claims were invented). Enabling the `wgpu` renderer feature activates the wgpu crate family: the nine crates that ship `LICENSE.APACHE`/`LICENSE.MIT` files are copied directly from their cached payloads (the cached license-file scan accepts `.apache` and `.mit` text extensions), and `spirv` (which ships no license file) gets a supplemental standard Apache-2.0 text, closing the 38th cache gap. The explicit notice/source gap list for the locked graph is now empty, the 15 patent/attribution/provenance disclosures below are shipped with the bundle, and this is still not legal clearance.
 
 ## Scope and reproduction
 
@@ -13,9 +13,9 @@ This completes the missing Rust/Cargo dependency portion for the staged Windows 
 Generated against:
 
 - `desktop/rust-toolchain.toml` channel: `1.100.1`
-- `desktop/Cargo.toml` SHA-256: `b858b7af792b11975e4c800c662b7f267fe2e98a5e5173113a4626cf1172a291`
-- `desktop/Cargo.lock` SHA-256: `828e67115cf231518fe2512af0fafb8744ecbc318cc3ddaadc98ce53f95e6ec5`
-- `desktop/Cargo.lock` package entries: 881 (all platforms/targets)
+- `desktop/Cargo.toml` SHA-256: `800625d6ef4f5596849f7895520e2539b5fa9bac7992da209516d51c59be71b4`
+- `desktop/Cargo.lock` SHA-256: `2334ac929165b4f7348b66006f596fec322e264cc5ba1ec550a3a188257215f9`
+- `desktop/Cargo.lock` package entries: 899 (all platforms/targets)
 - Cargo: `cargo 1.100.1 (3acc79c0c 2026-11-05)`
 
 Exact commands, run from `desktop/` with network disabled by `--offline` and lockfile enforced by `--locked`:
@@ -37,14 +37,14 @@ pwsh -NoProfile -File docs/desktop-licenses/generate-inventory.ps1
 
 | Set | Packages | Notes |
 | --- | ---: | --- |
-| Cargo.lock entries | 881 | All platforms/targets in the lockfile |
-| `cargo metadata --filter-platform x86_64-pc-windows-msvc` | 617 | Includes 39 packages in metadata resolve that are not selected by the current feature/target graph |
-| Active `cargo tree --target x86_64-pc-windows-msvc --edges normal,build` | 578 | Feature-resolved active graph used for release notice scope this inventory |
-| Active normal-edge closure (`runtime` + `runtime+build`) | 549 | 493 `runtime` only + 56 also reachable through build dependencies |
+| Cargo.lock entries | 899 | All platforms/targets in the lockfile |
+| `cargo metadata --filter-platform x86_64-pc-windows-msvc` | 628 | Includes 22 packages in metadata resolve that are not selected by the current feature/target graph |
+| Active `cargo tree --target x86_64-pc-windows-msvc --edges normal,build` | 606 | Feature-resolved active graph used for release notice scope this inventory |
+| Active normal-edge closure (`runtime` + `runtime+build`) | 577 | 521 `runtime` only + 56 also reachable through build dependencies |
 | Active build-only | 29 | Reachable only through build-dependency edges; **not automatically excluded from the binary** (see below) |
-| Metadata-only (locked but inactive for this feature/target graph) | 39 | Listed in `metadata-only.csv`; do not count as shipped for the current build |
+| Metadata-only (locked but inactive for this feature/target graph) | 22 | Listed in `metadata-only.csv`; do not count as shipped for the current build |
 
-Active sources: 530 registry packages, 47 git packages across 7 pinned repositories, and the local `whats-rs` package itself. Root dev-dependencies `env_logger` and `png` are already present in the active normal/build graph; no dev-only package is counted.
+Active sources: 557 registry packages, 48 git packages across 7 pinned repositories, and the local `whats-rs` package itself. Root dev-dependencies `env_logger` and `png` are already present in the active normal/build graph; no dev-only package is counted.
 
 `scope` in [`inventory.csv`](inventory.csv) is an edge-role classification, not proof of linker inclusion:
 
@@ -76,19 +76,21 @@ MPL-2.0 is file-level copyleft. Distributing the executable requires including t
 
 **Status:** complete for the 12 locked packages. `packaging/desktop-crate-notices.ps1` copies exact `.crate` archives and extracted sources under `MPL-SOURCES/`, includes `MPL-SOURCES/LICENSE-MPL-2.0.txt` and writes `SOURCE-AVAILABILITY.md`; no MPL source gaps remain.
 
-### 3. Thirty-seven active packages lacked license text in the offline cache (resolved in notice bundle)
+### 3. Thirty-eight active packages lacked license text in the offline cache (resolved in notice bundle)
 
-[`license-text-gaps.csv`](license-text-gaps.csv) lists 37 active packages whose package payload and git checkout ancestors contain no cached license/copyright text: 33 `runtime`, 2 `runtime+build` (`nom-language`, `tr`), and 2 `build-only` (`gl_generator`, `khronos_api`). Families include:
+[`license-text-gaps.csv`](license-text-gaps.csv) lists 38 active packages whose package payload and git checkout ancestors contain no cached license/copyright text: 34 `runtime`, 2 `runtime+build` (`nom-language`, `tr`), and 2 `build-only` (`gl_generator`, `khronos_api`). Families include:
 
 - All eleven `symphonia` MPL-2.0 crates
 - Five `rtc-* 0.21.1` crates (`rtc-crypto`, `rtc-datachannel`, `rtc-dtls`, `rtc-sctp`, `rtc-shared`)
 - Four `accesskit*` crates (`accesskit`, `accesskit_consumer`, `accesskit_windows`, `accesskit_winit`)
 - `nokhwa-core`, `nokhwa-bindings-windows`, `openh264`, `sonora-aec3`
-- `asn1-rs-impl`, `audio-core`, `clipboard-win`, `crc32c`, `dasp_sample`, `diesel_attribute_parser`, `egui_table`, `gl_generator`, `khronos_api`, `nom-language`, `oncemutex`, `profiling`, `tr`
+- `asn1-rs-impl`, `audio-core`, `clipboard-win`, `crc32c`, `dasp_sample`, `diesel_attribute_parser`, `egui_table`, `gl_generator`, `khronos_api`, `nom-language`, `oncemutex`, `profiling`, `spirv`, `tr`
+
+`spirv 0.4.0+sdk-1.4.341.0` joined the active graph when the Windows wgpu renderer feature was enabled; it declares Apache-2.0 but its crate payload ships no license file. The other nine newly active wgpu-family crates publish `LICENSE.APACHE` and `LICENSE.MIT` files, which the cached license-file scan now recognizes (`.apache` and `.mit` text extensions).
 
 Some equivalent text exists in sibling cached crates (`openh264-sys2/upstream/LICENSE`, `sonora/LICENSE`, `option-ext/LICENSE.txt`), but copyright notices and exact upstream attribution still needed confirmation. A complete notice bundle cannot be produced solely from the offline cache.
 
-**Resolution update:** this baseline cache-only gap list remains unchanged as an inventory snapshot, but notice/source assembly closes all 37 packages through the pinned corpus in [`upstream-sources.json`](upstream-sources.json). The three last packages (`crc32c 0.6.8`, `oncemutex 0.1.1`, `openh264 0.9.10`) are no longer marked `gap`; their exact provenance, derived metadata notices and shipped disclosures are detailed in [`UPSTREAM-NOTICES.md`](UPSTREAM-NOTICES.md). The assembler counts only license/notice roles toward license-text coverage (metadata `attribution` and `evidence` files do not satisfy it on their own), rejects unknown resolution statuses, and records shipped disclosures separately from explicit gaps in `manifest.json`, `CRATE-NOTICES.md` and `DISCLOSURES.md`.
+**Resolution update:** this baseline cache-only gap list remains an inventory snapshot, but notice/source assembly closes all 38 packages: 37 through the pinned corpus in [`upstream-sources.json`](upstream-sources.json) and `spirv` through a supplemental standard Apache-2.0 text stored in the verified corpus. The three last packages (`crc32c 0.6.8`, `oncemutex 0.1.1`, `openh264 0.9.10`) are no longer marked `gap`; their exact provenance, derived metadata notices and shipped disclosures are detailed in [`UPSTREAM-NOTICES.md`](UPSTREAM-NOTICES.md). The assembler counts only license/notice roles toward license-text coverage (metadata `attribution` and `evidence` files do not satisfy it on their own), rejects unknown resolution statuses, and records shipped disclosures separately from explicit gaps in `manifest.json`, `CRATE-NOTICES.md` and `DISCLOSURES.md`.
 
 ### 4. Ambiguous or under-declared bundled license terms (shipped disclosures)
 
@@ -161,7 +163,7 @@ Existing `desktop/assets/fonts` (Inter, NotoColorEmoji), `desktop/assets/icons/L
 
 ## Metadata-only locked packages
 
-The 39 packages in [`metadata-only.csv`](metadata-only.csv) are present in `cargo metadata --filter-platform x86_64-pc-windows-msvc` but not selected by the active `cargo tree` graph. They include `egui-wgpu`/`wgpu`/`naga` (disabled optional rendering feature), `nokhwa-bindings-macos`, `tiff`/`fax`, `defmt*`, `asn1-rs*`/`oid-registry`/`x509-parser`/`der-parser`, `jiff-static`, `rustc-hash`, `phf_generator`/`phf_macros`, `rand 0.8.8`, and others. Their declared licenses are permissive (predominantly MIT OR Apache-2.0, MIT, Apache-2.0 OR MIT, Unlicense OR MIT, Apache-2.0). They are not part of the current release notice scope; re-enabling a feature, target, or dependency that activates any of them requires rerunning this inventory and re-reviewing the notice bundle.
+The 22 packages in [`metadata-only.csv`](metadata-only.csv) are present in `cargo metadata --filter-platform x86_64-pc-windows-msvc` but not selected by the active `cargo tree` graph. They include `nokhwa-bindings-macos`, `tiff`/`fax`, `defmt*`, `asn1-rs*`/`oid-registry`/`x509-parser`/`der-parser`, `jiff-static`, `phf_generator`/`phf_macros`, `rand 0.8.8`, `embedded-io`, and others. `egui-wgpu`, `wgpu` and `naga` are now active with the Windows wgpu renderer feature. Their declared licenses are permissive (predominantly MIT OR Apache-2.0, MIT, Apache-2.0 OR MIT, Unlicense OR MIT, Apache-2.0). They are not part of the current release notice scope; re-enabling a feature, target, or dependency that activates any of them requires rerunning this inventory and re-reviewing the notice bundle.
 
 ## Dependency substitution/removal assessment
 
@@ -176,9 +178,9 @@ No dependency versions or manifests were changed; this is a read-only practicali
 | File | Contents |
 | --- | --- |
 | [`generate-inventory.ps1`](generate-inventory.ps1) | Reproducible PowerShell 7 generator; invokes `$HOME/.cargo/bin/cargo.exe metadata` and `tree` offline/locked from `desktop/`, scans cached package license files read-only, emits CSV/JSON |
-| [`inventory.csv`](inventory.csv) | All 617 metadata packages, 22 columns: scope, activity, source/git/checksum, raw/normalized license, IDs, flags, cached license files (package/embedded/repo), requirements, review notes |
-| [`license-text-gaps.csv`](license-text-gaps.csv) | 37 active packages with no cached license text |
-| [`metadata-only.csv`](metadata-only.csv) | 39 locked metadata packages not selected by the active target/feature graph |
+| [`inventory.csv`](inventory.csv) | All 628 metadata packages, 22 columns: scope, activity, source/git/checksum, raw/normalized license, IDs, flags, cached license files (package/embedded/repo), requirements, review notes |
+| [`license-text-gaps.csv`](license-text-gaps.csv) | 38 active packages with no cached license text |
+| [`metadata-only.csv`](metadata-only.csv) | 22 locked metadata packages not selected by the active target/feature graph |
 | [`summary.json`](summary.json) | Machine-readable counts, hashes, tool version, commands, and active metadata-only license expression totals |
 | [`upstream-sources.json`](upstream-sources.json) | Pinned upstream source provenance, SHA-256 hashes, package resolutions, supplemental notices, and shipped disclosures consumed offline by `packaging/desktop-crate-notices.ps1` |
 | [`upstream/`](upstream/) | Verified pinned upstream license/notice texts, SPDX standard license texts, metadata attribution records, and supplemental Apache-2.0 and SQLite blessing files referenced by `upstream-sources.json` |
@@ -187,10 +189,10 @@ No dependency versions or manifests were changed; this is a read-only practicali
 ## Checks actually run and limits
 
 - `$HOME/.cargo/bin/cargo.exe --version`: `cargo 1.100.1 (3acc79c0c 2026-11-05)`.
-- `cargo metadata --locked --offline --format-version 1 --filter-platform x86_64-pc-windows-msvc` succeeded (617 packages, 617 resolve nodes); all 617 manifest paths existed in the local Cargo cache.
-- `cargo tree --locked --offline --target x86_64-pc-windows-msvc --edges normal,build --prefix none --format "{p}"` succeeded; it selected 578 unique packages, all found in metadata.
+- `cargo metadata --locked --offline --format-version 1 --filter-platform x86_64-pc-windows-msvc` succeeded (628 packages, 628 resolve nodes); all 628 manifest paths existed in the local Cargo cache.
+- `cargo tree --locked --offline --target x86_64-pc-windows-msvc --edges normal,build --prefix none --format "{p}"` succeeded; it selected 606 unique packages, all found in metadata.
 - Generator wrote all inventory files; hashes in `summary.json` match the current `desktop/Cargo.toml` and `desktop/Cargo.lock`.
 - Cache inspection was read-only (file names/content of cached package payloads and git checkouts). Selected bundled/native/font/icon packages were visually inspected; metadata and license files were not independently verified for every source file header, and no license compatibility opinion is given.
 - **No build, link, tests, packaging, or runtime verification was performed**, and no binary composition/link map was checked. `cargo metadata` over-approximates the graph relative to the feature-resolved `cargo tree` graph; the inventory records both and marks the difference.
-- Git dependencies are pinned in `desktop/Cargo.lock` (47 active packages across `crmne/cpal`, `crmne/winit`, `crmne/egui`, `crmne/fastframe`, `crmne/mp4-rust`, `crmne/rodio`, and `oxidezap/whatsapp-rust`); `[patch.crates-io]` overrides for egui/winit mean fork sources are what the build uses.
+- Git dependencies are pinned in `desktop/Cargo.lock` (48 active packages across `crmne/cpal`, `crmne/winit`, `crmne/egui`, `crmne/fastframe`, `crmne/mp4-rust`, `crmne/rodio`, and `oxidezap/whatsapp-rust`); `[patch.crates-io]` overrides for egui/winit mean fork sources are what the build uses.
 - This report is an engineering inventory, **not legal advice or legal clearance**. The notice/source bundle is complete with 0 explicit notice/source gaps, and the 15 residual patent/attribution/provenance questions are shipped as disclosures; distributors and operators remain responsible for their own review, and no legal or patent clearance is claimed.

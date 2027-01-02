@@ -58,6 +58,7 @@ pub mod paths;
 pub mod privacy;
 pub mod proxy;
 pub mod qr;
+pub mod renderer;
 pub mod safety;
 pub mod settings;
 pub mod single_instance;

@@ -227,7 +227,7 @@ function Get-LicenseIds {
 }
 
 $script:LicenseFileNamePattern = [regex]'(?i)(licen[cs]e|copying|notic|copyright|patent|unlicense|ofl|ufl|eula|wtfpl|blessing|authors|credits|^Hack-|^egui-icons\.txt$|BUFFA)'
-$script:LicenseTextExtensions = @('', '.txt', '.md', '.markdown', '.rtf')
+$script:LicenseTextExtensions = @('', '.txt', '.md', '.markdown', '.rtf', '.apache', '.mit')
 
 function Test-IsLicenseFile {
     param(

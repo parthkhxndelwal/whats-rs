@@ -259,6 +259,14 @@ This is an explicit, narrow copy of permanent text into a connected preview acco
 
 Report as a gap if any unlocked/group/excluded row is imported, backup is plaintext/contains session data, keyring entry is missing/wrongly scoped or leaked, live lock proof is bypassed, partial raw seeding has no warning, or archive import commits/rolls back differently than above.
 
+## 12b. Renderer selection and recovery
+
+Windows uses wgpu (Vulkan, with DirectX 12 where selected by wgpu) by default; Linux and macOS remain on OpenGL for now. If the selected renderer cannot create its window, whats-rs relaunches once with the other renderer.
+
+- [ ] **R1 - Renderer fallback.** Launch the packaged Windows build and confirm the log records `graphics renderer: wgpu` and the window paints normally. Force a bad renderer choice for a test run with `--renderer glow` (or `--renderer wgpu`) and confirm the log records the requested choice; if that backend cannot create a window, confirm one relaunch occurs with the other renderer and the app still opens or shows the normal startup error dialog.
+- [ ] **R2 - Persistent choice.** Write `glow` or `wgpu` as a single line to `renderer` in the profile state directory (`%LOCALAPPDATA%\whats-rs\whats-rs-preview\state\renderer` for an installed profile) and confirm the next start uses it unless `--renderer` overrides it. Delete the file to return to the platform default. A black-window report can use the command-line override to recover without editing the UI.
+- [ ] **R3 - Visual check under wgpu.** Confirm the opaque window paints the chat list, chat, images, video posters, dialogs and Settings; the frosted Messages header falls back to its translucent veil without the blur. Record any transparency or scaling difference rather than claiming OpenGL parity. This is the renderer intended to bypass the OpenGL blank/black-window driver failures.
+
 ## 13. Closeout and QA record
 
 - [ ] **X1 - Clean exit and restart.** Close the preview normally; verify the QA `whats-rs.exe` and its own `node.exe` child exit, then relaunch on the same isolated profile once and verify it opens without an unexpected error. Check `$profile\whats-rs-preview\state\panic.log` is absent (or report its existence without pasting sensitive contents). If `--mcp` was used, verify closing stdin did not leave a stuck transport/menu.

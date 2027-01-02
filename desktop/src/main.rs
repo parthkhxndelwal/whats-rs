@@ -2,7 +2,7 @@
 
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
-use whats_rs::{app, backend, paths, settings, single_instance};
+use whats_rs::{app, backend, paths, renderer, settings, single_instance};
 
 use clap::Parser;
 
@@ -22,6 +22,9 @@ struct Cli {
     /// Log more from the WhatsApp library.
     #[arg(short, long)]
     verbose: bool,
+    /// Graphics renderer: `wgpu` (Vulkan/DX12/Metal) or `glow` (OpenGL).
+    #[arg(long, value_name = "RENDERER")]
+    renderer: Option<String>,
     /// Start in the tray without opening a window, when the tray is available
     /// and whats-rs keeps running in the background. For login autostart.
     #[arg(long)]
@@ -197,11 +200,14 @@ impl Drop for RemoveOnDrop {
 
 fn main() -> eframe::Result<()> {
     let result = run();
-    // A Windows release has no console, so an error that ends the start
-    // would otherwise leave the reader nothing to see (#349). `run` has
-    // already released the single-instance lock.
-    #[cfg(windows)]
     if let Err(error) = &result {
+        if renderer::relaunch_on_other(error) {
+            return Ok(());
+        }
+        // A Windows release has no console, so an error that ends the start
+        // would otherwise leave the reader nothing to see (#349). `run` has
+        // already released the single-instance lock.
+        #[cfg(windows)]
         startup_failure_dialog(error);
     }
     result
@@ -333,6 +339,14 @@ fn run() -> eframe::Result<()> {
     logging
         .init()
         .map_err(|error| eframe::Error::AppCreation(error.into()))?;
+    let choice = renderer::resolve(cli.renderer.as_deref(), &dirs.state).map_err(|message| {
+        log::error!("{message}");
+        eframe::Error::AppCreation(
+            std::io::Error::new(std::io::ErrorKind::InvalidInput, message).into(),
+        )
+    })?;
+    renderer::activate(choice);
+    log::info!("graphics renderer: {}", choice.as_str());
     // Moving a single-account setup into its account folder needs the
     // keyring; when it cannot finish, the log says why.
     if !demo && let Err(error) = dirs.adopt_single_account() {
@@ -747,6 +761,11 @@ fn native_options(
     // geometry a second time. The settings hold the window, in logical pixels,
     // and the zoom.
     eframe::NativeOptions {
+        renderer: match renderer::active() {
+            renderer::Choice::Glow => eframe::Renderer::Glow,
+            renderer::Choice::Wgpu => eframe::Renderer::Wgpu,
+        },
+        wgpu_options: renderer::wgpu_options(),
         viewport,
         ..Default::default()
     }
