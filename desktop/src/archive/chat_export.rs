@@ -79,13 +79,13 @@ impl Archive {
             let mut query = self.connection.prepare(
                 "SELECT rowid, timestamp, COALESCE(history_order, 9223372036854775807),
                         sender, sender_name, from_me, content, edited
-                 FROM messages WHERE chat = ?1 AND rowid <= ?2
+                 FROM messages WHERE chat = ?1 AND rowid <= ?2 AND content <> ?7
                    AND (timestamp, COALESCE(history_order, 9223372036854775807), rowid) > (?3, ?4, ?5)
                  ORDER BY timestamp, COALESCE(history_order, 9223372036854775807), rowid LIMIT ?6",
             )?;
             let rows = query
                 .query_map(
-                    params![chat, upper, cursor.0, cursor.1, cursor.2, PAGE],
+                    params![chat, upper, cursor.0, cursor.1, cursor.2, PAGE, super::ALBUM_HEADER],
                     |row| {
                         Ok((
                             row.get::<_, i64>(0)?,
@@ -434,6 +434,9 @@ mod tests {
     #[test]
     fn text_export_crosses_page_boundaries_and_keeps_unicode_multiline_order() {
         let archive = fixture();
+        let mut header = message(CHAT, "header", 100, false);
+        header.content = Content::Unsupported { what: "Album".into() };
+        archive.insert_message(&header, None).unwrap();
         for index in (0..270).rev() {
             let mut row = message(CHAT, &format!("row-{index}"), 100, false);
             row.sender_name = Some("Áda\nFixture".into());

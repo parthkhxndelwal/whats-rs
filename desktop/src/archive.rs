@@ -2550,14 +2550,14 @@ impl Archive {
         let mut statement = self.connection.prepare(
             "SELECT id, sender, sender_name, from_me, timestamp, content, status, quoted, reactions, edited, thumbnail, mentions, forwarded, delivered_at, read_at, history_order
              FROM messages
-             WHERE chat = ?1 AND timestamp >= ?2 AND (timestamp < ?3 OR (timestamp = ?3 AND (COALESCE(history_order, 9223372036854775807), rowid) <
+             WHERE chat = ?1 AND content <> ?6 AND timestamp >= ?2 AND (timestamp < ?3 OR (timestamp = ?3 AND (COALESCE(history_order, 9223372036854775807), rowid) <
                  (SELECT COALESCE(history_order, 9223372036854775807), rowid
                   FROM messages WHERE chat = ?1 AND id = ?4)))
              ORDER BY timestamp ASC, COALESCE(history_order, 9223372036854775807) ASC, rowid ASC
              LIMIT ?5",
         )?;
         let rows = statement.query_map(
-            params![chat, from, before.0, before.1, limit as i64],
+            params![chat, from, before.0, before.1, limit as i64, ALBUM_HEADER],
             |row| {
                 let content: String = row.get(5)?;
                 let quoted: Option<String> = row.get(7)?;
@@ -3538,6 +3538,14 @@ impl Archive {
         Ok(None)
     }
 
+    pub(crate) fn set_album_index(&self, chat: &str, id: &str, index: i64) -> Result<()> {
+        self.connection.execute(
+            "UPDATE messages SET history_order = ?3 WHERE chat = ?1 AND id = ?2",
+            params![chat, id, index],
+        )?;
+        Ok(())
+    }
+
     /// The loaded page can contain only part of an album. Compare against all
     /// archived members and use transcript order even for a reversed selection.
     pub(crate) fn forward_album(&self, chat: &str, ids: &[String]) -> Result<Option<Vec<String>>> {
@@ -3546,17 +3554,19 @@ impl Archive {
         }
         let Some((parent, sender, from_me)) = self.connection.query_row(
             "SELECT json_extract(content, '$.media.album'), sender, from_me FROM messages
-             WHERE chat = ?1 AND id = ?2 AND json_extract(content, '$.media.album') <> ''",
+             WHERE chat = ?1 AND id = ?2 AND json_valid(content) AND json_extract(content, '$.media.album') <> ''",
             params![chat, ids[0]],
             |row| Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?, row.get::<_, bool>(2)?)),
         ).optional()? else {
             return Ok(None);
         };
         let mut statement = self.connection.prepare(
-            "SELECT id, sender, from_me FROM messages
-             WHERE chat = ?1 AND json_extract(content, '$.media.album') = ?2
-               AND json_extract(content, '$.kind') IN ('image', 'video')
-               AND NOT COALESCE(json_extract(content, '$.note'), 0)
+            "SELECT id, sender, from_me,
+                    json_extract(content, '$.kind') IN ('image', 'video')
+                    AND NOT COALESCE(json_extract(content, '$.note'), 0)
+                    AND NOT COALESCE(json_extract(content, '$.gif'), 0)
+             FROM messages
+             WHERE chat = ?1 AND json_valid(content) AND json_extract(content, '$.media.album') = ?2
              ORDER BY timestamp, COALESCE(history_order, 9223372036854775807), rowid",
         )?;
         let mut rows = statement.query(params![chat, parent])?;
@@ -3567,6 +3577,7 @@ impl Archive {
             if !selected.remove(id.as_str())
                 || row.get::<_, String>(1)? != sender
                 || row.get::<_, bool>(2)? != from_me
+                || !row.get::<_, Option<bool>>(3)?.unwrap_or(false)
             {
                 return Ok(None);
             }
@@ -8852,6 +8863,32 @@ mod media_path_tests {
     use crate::model::{Content, Delivery, Media, MediaState};
 
     #[test]
+    fn album_lookup_skips_malformed_rows_and_rejects_gifs() {
+        let archive = Archive::in_memory().unwrap();
+        let mut photo = picture("first");
+        let chat = photo.chat.clone();
+        archive.ensure_chat(&chat, "Fixture").unwrap();
+        photo.content.media_mut().unwrap().album = Some("parent".into());
+        for id in ["first", "second", "broken"] {
+            photo.id = id.into();
+            archive.insert_message(&photo, None).unwrap();
+        }
+        // Simulate an older store without the current JSON expression indexes,
+        // which would reject a malformed fixture at insertion time.
+        archive.connection.execute_batch(
+            "CREATE TEMP TABLE messages AS SELECT * FROM main.messages;
+             UPDATE temp.messages SET content = '{' WHERE id = 'broken';",
+        ).unwrap();
+        let ids = ["first".to_owned(), "second".to_owned()];
+        assert!(archive.forward_album(&chat, &ids).unwrap().is_some());
+        assert!(archive.forward_album(&chat, &["broken".into(), "first".into()]).unwrap().is_none());
+        archive.connection.execute(
+            "UPDATE messages SET content = json_set(content, '$.kind', 'video', '$.gif', 1) WHERE id = 'second'", [],
+        ).unwrap();
+        assert!(archive.forward_album(&chat, &ids).unwrap().is_none());
+    }
+
+    #[test]
     fn self_chat_preview_skips_stored_album_headers_before_paging() {
         let archive = Archive::in_memory().unwrap();
         let mut photo = picture("photo");
@@ -8882,6 +8919,9 @@ mod media_path_tests {
         }
         let page = archive.messages(chat, None, 1).unwrap();
         assert_eq!(page[0].id, "photo");
+        let range = archive.messages_range(chat, 0, (i64::MAX, ""), 10).unwrap();
+        assert_eq!(range.len(), 1);
+        assert_eq!(range[0].id, "photo");
         assert!(archive.message(chat, "parent").unwrap().is_some());
 
         header.id = "other".into();

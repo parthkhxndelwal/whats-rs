@@ -3125,7 +3125,7 @@ fn album_id(message: &Message) -> Option<&str> {
     match &message.content {
         Content::Image { media, .. }
         | Content::Video {
-            media, note: false, ..
+            media, note: false, gif: false, ..
         } => media.album.as_deref(),
         _ => None,
     }

@@ -107,6 +107,7 @@ export interface Message {
   forwarded?: number;
   /** The `album` message this photo or video belongs to. */
   album?: string;
+  albumIndex?: number;
   /** A tiny JPEG, base64, shown until the file is here, or the picture of `link`. */
   thumb?: string;
   link?: Link;
@@ -250,7 +251,7 @@ export type DurableEvent =
   /** Counts for messages the app stored before it knew about them. */
   | { event: 'forwarded'; messages: { chat: string; id: string; count: number }[]; viewOnce: { chat: string; id: string }[];
       /** Members name their album; an entry without one is an album itself. */
-      albums: { chat: string; id: string; album?: string }[];
+      albums: { chat: string; id: string; album?: string; albumIndex?: number }[];
       previews: { chat: string; id: string; thumb?: string; link?: Link }[];
       /** Mentions recovered for messages stored before the app understood them. */
       mentions: { chat: string; id: string; mentions: Mention[] }[];

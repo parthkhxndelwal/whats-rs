@@ -408,7 +408,16 @@ export function messageEphemeral(
   return undefined;
 }
 
-/** The id of the album a photo or video was sent in. */
+/** Position within the source album, when supplied by the sender. */
+export function albumIndex(content: WAMessageContent | null | undefined): number | undefined {
+  for (const m of [content, normalizeMessageContent(content)]) {
+    const link = m?.messageContextInfo?.messageAssociation;
+    if (link?.associationType === proto.MessageAssociation.AssociationType.MEDIA_ALBUM
+        && link.messageIndex != null && link.messageIndex >= 0) return link.messageIndex;
+  }
+  return undefined;
+}
+
 export function album(content: WAMessageContent | null | undefined): string | undefined {
   for (const m of [content, normalizeMessageContent(content)]) {
     const link = m?.messageContextInfo?.messageAssociation;
@@ -512,7 +521,10 @@ export function message(m: WAMessage, chat: string, id: (jid: string) => string,
   const count = forwarded(c);
   if (count) out.forwarded = count;
   const parent = b.kind === 'image' || b.kind === 'video' ? album(m.message) : undefined;
-  if (parent) out.album = parent;
+  if (parent) {
+    out.album = parent;
+    out.albumIndex = albumIndex(m.message);
+  }
   Object.assign(out, preview(m.message));
   if (c?.stanzaId && c.quotedMessage) {
     const q = body(c.quotedMessage);

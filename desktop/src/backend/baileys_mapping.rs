@@ -416,7 +416,7 @@ fn message(row: &Value) -> Option<Message> {
         sender_name: nonempty(row, "senderName").map(str::to_owned),
         from_me,
         timestamp: row["ts"].as_i64()?,
-        history_order: None,
+        history_order: row["albumIndex"].as_i64(),
         content: content(row, kind, text),
         status: if from_me {
             delivery(row["status"].as_u64()?)?

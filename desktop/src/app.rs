@@ -23827,6 +23827,27 @@ mod tests {
     }
 
     #[test]
+    fn viewer_forward_only_sends_the_current_album_tile() {
+        let mut app = app_with_album(3);
+        let (backend, mut commands) = Backend::recording();
+        app.backend = backend;
+        let ctx = egui::Context::default();
+        open_viewer(&mut app, 0);
+        app.apply(Action::ViewerStep(1), &ctx);
+        let preview = app.image_preview.as_ref().unwrap();
+        let chat = preview.chat().to_owned();
+        for action in crate::ui::image_preview::viewer_forward(&chat, preview) {
+            app.apply(action, &ctx);
+        }
+        assert!(app.image_preview.is_none());
+        app.chats.push(Chat::new("target".into(), "Target".into()));
+        app.apply(Action::ToggleForwardRecipient("target".into()), &ctx);
+        app.apply(Action::ReviewForward, &ctx);
+        app.apply(Action::ConfirmForward, &ctx);
+        assert_eq!(sent_forwards(&mut commands), [(chat, vec!["m1".into()], vec!["target".into()])]);
+    }
+
+    #[test]
     fn stepping_the_viewer_walks_the_album_and_stops_at_its_ends() {
         let mut app = app_with_album(3);
         let ctx = egui::Context::default();

@@ -1241,8 +1241,8 @@ test('refused chat deletion keeps raw history and emits no deletion', async () =
 function receiveAlbum() {
   const key = (id: string) => ({ remoteJid: PEER, id, fromMe: false });
   receive({ key: key('A'), message: { albumMessage: { expectedImageCount: 1, expectedVideoCount: 1 } } });
-  const messageContextInfo = { messageAssociation: { associationType: 1, parentMessageKey: key('A') } };
-  for (const [id, kind] of [['I', 'imageMessage'], ['V', 'videoMessage']] as const) {
+  for (const [id, kind] of [['V', 'videoMessage'], ['I', 'imageMessage']] as const) {
+    const messageContextInfo = { messageAssociation: { associationType: 1, parentMessageKey: key('A'), messageIndex: id === 'I' ? 0 : 1 } };
     const media = {
       caption: 'Caption ' + id, directPath: '/existing/' + id, mediaKey: Buffer.alloc(32, 7),
       contextInfo: { forwardingScore: 2, mentionedJid: [PEER], stanzaId: 'quoted', quotedMessage: { conversation: 'old' } },
@@ -1265,9 +1265,18 @@ test('a forward reuses ordered album media with a fresh key and timer for each d
     sent.push({ to, content, message: message.message, key: message.key });
     return message as any;
   };
+  Object.assign(sock, {
+    async relayMessage(to: string, message: any, options: any) {
+      sent.push({ to, message: proto.Message.decode(proto.Message.encode(message).finish()), key: { id: options.messageId } });
+    },
+    async upsertMessage(child: any, type: string) {
+      assert.equal(type, 'append');
+      assert.equal(child.key.id, sent.at(-1).key.id);
+    },
+  });
   for (const to of [OTHER, ME]) {
     const start = sent.length;
-    await wa.forward({ chat: PEER, ids: ['I', 'V'], to });
+    await wa.forward({ chat: PEER, ids: ['V', 'I'], to });
     assert.equal(sent.length, start + 3);
     const [parent, photo, video] = sent.slice(start);
     assert.deepEqual(parent.content.album, { expectedImageCount: 1, expectedVideoCount: 1 });
@@ -1276,9 +1285,11 @@ test('a forward reuses ordered album media with a fresh key and timer for each d
     assert.equal(parent.message.albumMessage.contextInfo?.expiration || 0, to === OTHER ? 86400 : 0);
     for (const [item, id, media] of [[photo, 'I', photo.message.imageMessage], [video, 'V', video.message.videoMessage]]) {
       assert.equal(item.to, to);
-      assert.deepEqual(item.content.association, { type: 'MEDIA_ALBUM', parent: parent.key });
-      assert.equal(item.content.forward.key.id, id);
-      assert.equal(item.content.forward.message.messageContextInfo, undefined);
+      const link = item.message.messageContextInfo.messageAssociation;
+      assert.equal(link.associationType, 1);
+      assert.equal(link.parentMessageKey.id, parent.key.id);
+      assert.equal(link.parentMessageKey.remoteJid, to);
+      assert.equal(link.messageIndex, id === 'I' ? 0 : 1);
       assert.equal(media.caption, 'Caption ' + id);
       assert.equal(media.directPath, '/existing/' + id);
       assert.deepEqual(Buffer.from(media.mediaKey), Buffer.alloc(32, 7));

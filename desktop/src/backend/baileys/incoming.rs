@@ -324,6 +324,9 @@ fn backfill(archive: &Archive, value: &Value, events: &mut Vec<Event>) -> Result
                             continue;
                         };
                         media.album = Some(parent.into());
+                        if let Some(index) = row["albumIndex"].as_i64() {
+                            archive.set_album_index(chat, id, index)?;
+                        }
                     } else {
                         // Older bridges filed the protocol header as an unsupported row.
                         if matches!(&message.content, Content::Unsupported { what } if what == "Album")
