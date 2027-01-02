@@ -382,28 +382,49 @@ test('a lookup on a lost socket is not retried without a stale picture', async (
   assert.equal(sock.calls.length, 1, 'no retry is sent to the dead socket');
 });
 
-test('a rate limit on one chat pauses other chats too', async () => {
+test('a rate limit on one chat pauses queued slot waiters too', async () => {
   stubFetch(() => imageResponse());
-  const firstCalls: number[] = [];
-  const secondCalls: number[] = [];
+  const calls: { chat: string; at: number }[] = [];
   const started = performance.now();
   sock.handler = chat => {
-    if (chat === PEER) {
-      firstCalls.push(performance.now() - started);
-      if (firstCalls.length === 1) throw Object.assign(new Error('rate-overlimit'), { statusCode: 429 });
-    } else {
-      secondCalls.push(performance.now() - started);
+    calls.push({ chat, at: performance.now() - started });
+    if (chat === PEER && calls.filter(call => call.chat === PEER).length === 1) {
+      throw Object.assign(new Error('rate-overlimit'), { statusCode: 429 });
     }
     return PHOTO_URL;
   };
-  const [first, second] = await Promise.all([
-    wa.profilePhoto({ chat: PEER }),
-    wa.profilePhoto({ chat: PEER2 }),
-  ]);
-  assert.ok(first.path && second.path);
-  assert.equal(firstCalls.length, 2);
-  assert.equal(secondCalls.length, 1);
-  assert.ok(secondCalls[0]! >= 800, `other chat asked after ${secondCalls[0]!.toFixed(1)}ms`);
+  const chats = [PEER, PEER2, GROUP];
+  const results = await Promise.all(chats.map(chat => wa.profilePhoto({ chat })));
+  assert.ok(results.every(result => result.path));
+  assert.equal(calls.length, 4, 'one refused lookup and three successful ones');
+  for (const call of calls.slice(1)) {
+    assert.ok(call.at >= 800, `${call.chat} asked during the pause after ${call.at.toFixed(1)}ms`);
+  }
+  for (let i = 2; i < calls.length; i++) {
+    const gap = calls[i]!.at - calls[i - 1]!.at;
+    assert.ok(gap >= 70, `spaced lookups ${i - 1} and ${i} were only ${gap.toFixed(1)}ms apart`);
+  }
+});
+
+test('fullPhoto waits for a photo lookup slot', async () => {
+  const releases: (() => void)[] = [];
+  const types: string[] = [];
+  sock.handler = (_chat, type) => new Promise<string>(resolve => {
+    types.push(type);
+    releases.push(() => resolve(PHOTO_URL));
+  });
+  stubFetch(() => imageResponse());
+  const first = wa.profilePhoto({ chat: PEER });
+  const second = wa.profilePhoto({ chat: PEER2 });
+  await until(() => types.length === 2);
+  const full = wa.fullPhoto({ chat: GROUP });
+  await new Promise(resolve => setTimeout(resolve, 250));
+  assert.deepEqual(types, ['preview', 'preview'], 'fullPhoto waits for a lookup slot');
+  releases.shift()!();
+  await until(() => types.includes('image'));
+  while (releases.length) releases.shift()!();
+  const results = await Promise.all([first, second, full]);
+  assert.ok(results.every(result => result.path));
 });
 
 test('fullPhoto honours the shared pause and retries a temporary failure', async () => {

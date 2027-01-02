@@ -6299,20 +6299,12 @@ impl App {
                 }
                 if hidden {
                     // A lock mid-fetch makes the picture private: forget any
-                    // copy on screen and never store the late answer.
+                    // copy on screen or on disk and never store the late
+                    // answer.
                     self.avatar_stale_requests.retain(|(key, _)| key != &id);
                     self.avatar_prefetch.retain(|queued| queued != &id);
                     self.avatar_prefetch_queued.remove(&id);
-                    for previous in [
-                        self.avatars.remove(&id).flatten(),
-                        self.avatars_full.remove(&id).flatten(),
-                    ]
-                    .into_iter()
-                    .flatten()
-                    {
-                        self.stale_images
-                            .push(crate::util::image_uri(&previous));
-                    }
+                    self.forget_avatar_picture(&id, path);
                 } else if stale_retry && path.is_none() {
                     // The old request's late "no picture" belongs to the
                     // dropped connection; a fresh connection asks again.
@@ -7697,6 +7689,58 @@ impl App {
     /// that never show a locked chat's. The starred query hides them: the
     /// rows go now, before its reload comes back, so the open panel does not
     /// keep painting them.
+    /// Removes a chat's remembered pictures and cached image files, and tells
+    /// egui to forget any copies it decoded. Only paths inside the account's
+    /// avatar cache or Baileys profile-photo cache are deleted.
+    fn forget_avatar_picture(
+        &mut self,
+        id: &str,
+        extra: impl IntoIterator<Item = PathBuf>,
+    ) {
+        let mut paths: Vec<PathBuf> = extra.into_iter().collect();
+        for previous in [
+            self.avatars.remove(id).flatten(),
+            self.avatars_full.remove(id).flatten(),
+        ]
+        .into_iter()
+        .flatten()
+        {
+            paths.push(previous);
+        }
+        for path in &paths {
+            self.stale_images
+                .push(crate::util::image_uri(path));
+        }
+        let dirs = &self.account().dirs;
+        let thumb = dirs.avatar_file(id, false);
+        let full = dirs.avatar_file(id, true);
+        let bridge_dir = dirs.state.join("baileys").join("profile-photos");
+        let trusted_bridge = |path: &std::path::Path| {
+            path.parent() == Some(bridge_dir.as_path())
+                && path
+                    .file_name()
+                    .and_then(|name| name.to_str())
+                    .is_some_and(|name| {
+                        let bytes = name.as_bytes();
+                        if bytes.len() < 36 {
+                            return false;
+                        }
+                        let hex = bytes[..32]
+                            .iter()
+                            .all(|byte| matches!(byte, b'0'..=b'9' | b'a'..=b'f'));
+                        let extension = &bytes[32..];
+                        hex && (extension == b".jpg"
+                            || extension == b".png"
+                            || extension == b".webp")
+                    })
+        };
+        for path in [thumb.clone(), full.clone()].into_iter().chain(paths) {
+            if path == thumb || path == full || trusted_bridge(&path) {
+                let _ = std::fs::remove_file(&path);
+            }
+        }
+    }
+
     fn drop_locked_rows(&mut self, locked: &[ChatId]) {
         if locked.is_empty() {
             return;
@@ -7709,16 +7753,7 @@ impl App {
             self.avatar_requests.remove(id);
             self.avatar_full_requests.remove(id);
             self.avatar_stale_requests.retain(|(key, _)| key != id);
-            for previous in [
-                self.avatars.remove(id).flatten(),
-                self.avatars_full.remove(id).flatten(),
-            ]
-            .into_iter()
-            .flatten()
-            {
-                self.stale_images
-                    .push(crate::util::image_uri(&previous));
-            }
+            self.forget_avatar_picture(id, std::iter::empty::<PathBuf>());
         }
         self.search_hits
             .retain(|message| !locked.contains(&message.chat));
@@ -7778,6 +7813,18 @@ impl App {
         self.chat_lock_session = None;
         self.clear_chat_lock_entry();
         self.chat_lock_check.borrow_mut().take();
+        let locked: Vec<String> = self
+            .chats
+            .iter()
+            .filter(|chat| chat.locked)
+            .map(|chat| chat.id.clone())
+            .collect();
+        for id in locked {
+            self.avatar_requests.remove(&id);
+            self.avatar_full_requests.remove(&id);
+            self.avatar_stale_requests.retain(|(key, _)| key != &id);
+            self.forget_avatar_picture(&id, std::iter::empty::<PathBuf>());
+        }
         if let Some(id) = self.open_chat.clone()
             && self.chat(&id).is_some_and(|chat| chat.locked)
         {
@@ -33236,33 +33283,63 @@ mod tests {
             commands.try_recv(),
             Ok(Command::FetchAvatar { id: got, full: false, .. }) if got == id
         ));
-        app.avatars.insert(id.into(), Some(PathBuf::from("old-thumb.jpg")));
+        let dirs = app.account().dirs.clone();
+        std::fs::create_dir_all(dirs.avatar_cache_dir()).unwrap();
+        let thumb_file = dirs.avatar_file(id, false);
+        let full_file = dirs.avatar_file(id, true);
+        std::fs::write(&thumb_file, b"thumb").unwrap();
+        std::fs::write(&full_file, b"full").unwrap();
+        app.avatars.insert(id.into(), Some(thumb_file.clone()));
         app.avatars_full
-            .insert(id.into(), Some(PathBuf::from("old-full.jpg")));
+            .insert(id.into(), Some(full_file.clone()));
         chat.locked = true;
         app.apply_backend_event(Event::ChatUpdated(Box::new(chat)), true);
         assert!(!app.avatar_requests.contains(id));
         assert!(!app.avatar_full_requests.contains(id));
         assert!(!app.avatars.contains_key(id));
         assert!(!app.avatars_full.contains_key(id));
+        assert!(!thumb_file.exists(), "cached thumbnail removed on lock");
+        assert!(!full_file.exists(), "cached full picture removed on lock");
         assert!(app.chat_hidden_by_lock(id));
         assert_eq!(app.avatar(id), None);
         assert_eq!(app.avatar_full(id), None);
-        for full in [false, true] {
+        let bridge_dir = dirs.state.join("baileys").join("profile-photos");
+        std::fs::create_dir_all(&bridge_dir).unwrap();
+        let late_thumb = bridge_dir.join(format!("{:032x}.jpg", 1));
+        let late_full = bridge_dir.join(format!("{:032x}.webp", 2));
+        std::fs::write(&late_thumb, b"late thumb").unwrap();
+        std::fs::write(&late_full, b"late full").unwrap();
+        let outside = tempfile::tempdir().unwrap();
+        let foreign = outside.path().join(format!("{:032x}.jpg", 3));
+        std::fs::write(&foreign, b"foreign").unwrap();
+        for (full, late) in [(false, late_thumb.clone()), (true, late_full.clone())] {
             app.apply_backend_event(
                 Event::Avatar {
                     id: id.into(),
                     full,
-                    path: Some(PathBuf::from("late.jpg")),
+                    path: Some(late),
                     changed: true,
                 },
                 true,
             );
         }
+        assert!(!late_thumb.exists(), "late bridge thumbnail removed");
+        assert!(!late_full.exists(), "late bridge full picture removed");
         assert!(!app.avatars.contains_key(id));
         assert!(!app.avatars_full.contains_key(id));
         assert!(app.avatar_prefetch_queued.is_empty());
         assert!(commands.try_recv().is_err());
+        app.apply_backend_event(
+            Event::Avatar {
+                id: id.into(),
+                full: false,
+                path: Some(foreign.clone()),
+                changed: true,
+            },
+            true,
+        );
+        assert!(foreign.exists(), "paths outside the avatar caches are not deleted");
+        assert!(!app.avatars.contains_key(id));
     }
 
     /// Unlinking clears every account-scoped picture and request marker.
