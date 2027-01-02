@@ -208,7 +208,10 @@ try {
         'desktop-crates/licenses/crates/oncemutex-0.1.1/upstream/METADATA-NOTICE.txt',
         'desktop-crates/licenses/crates/openh264-0.9.10/upstream/LICENSE-BSD-2-Clause-SPDX-template.txt',
         'desktop-crates/licenses/crates/openh264-0.9.10/upstream/METADATA-NOTICE.txt',
-        'desktop-crates/licenses/crates/openh264-sys2-0.9.10/upstream/LICENSE'
+        'desktop-crates/licenses/crates/openh264-sys2-0.9.10/upstream/LICENSE',
+        'desktop-crates/licenses/crates/wgpu-30.0.1/LICENSE.APACHE',
+        'desktop-crates/licenses/crates/wgpu-30.0.1/LICENSE.MIT',
+        'desktop-crates/licenses/crates/spirv-0.4.0+sdk-1.4.341.0/supplemental/Apache-2.0.txt'
     )) {
         if (!(Test-Path -LiteralPath (Join-Path $defaultUnpacked $file) -PathType Leaf)) {
             throw "Missing default preview ZIP entry: $file"
@@ -368,7 +371,10 @@ try {
         'desktop-crates/licenses/crates/oncemutex-0.1.1/upstream/METADATA-NOTICE.txt',
         'desktop-crates/licenses/crates/openh264-0.9.10/upstream/LICENSE-BSD-2-Clause-SPDX-template.txt',
         'desktop-crates/licenses/crates/openh264-0.9.10/upstream/METADATA-NOTICE.txt',
-        'desktop-crates/licenses/crates/openh264-sys2-0.9.10/upstream/LICENSE'
+        'desktop-crates/licenses/crates/openh264-sys2-0.9.10/upstream/LICENSE',
+        'desktop-crates/licenses/crates/wgpu-30.0.1/LICENSE.APACHE',
+        'desktop-crates/licenses/crates/wgpu-30.0.1/LICENSE.MIT',
+        'desktop-crates/licenses/crates/spirv-0.4.0+sdk-1.4.341.0/supplemental/Apache-2.0.txt'
     )) {
         if (!(Test-Path -LiteralPath (Join-Path $smokeUnpacked $file) -PathType Leaf)) {
             throw "Missing ZIP entry: $file"

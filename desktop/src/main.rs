@@ -201,9 +201,6 @@ impl Drop for RemoveOnDrop {
 fn main() -> eframe::Result<()> {
     let result = run();
     if let Err(error) = &result {
-        if renderer::relaunch_on_other(error) {
-            return Ok(());
-        }
         // A Windows release has no console, so an error that ends the start
         // would otherwise leave the reader nothing to see (#349). `run` has
         // already released the single-instance lock.
@@ -388,6 +385,7 @@ fn run() -> eframe::Result<()> {
         log::warn!("could not set the Dock icon: {error}");
     }
 
+    let state_dir = dirs.state.clone();
     #[allow(unused_mut)]
     let mut app = if demo {
         demo_app(&waker, dirs, settings)
@@ -472,20 +470,13 @@ fn run() -> eframe::Result<()> {
     fastframe_shell::Shell::new(app, &waker)
         .start_hidden(start_hidden)
         .run(|lease| {
-            let receipt = update_receipt.take();
             // The latest geometry lives in the app waiting in the shell, so
             // a reopened window (tray, notification, Wayland reopen) uses
             // what the last one remembered, not what the process started
             // with. Demo runs keep their fixed screenshot size.
-            // Decided as each window is made: it cannot become transparent
-            // later.
-            let transparent = lease.peek(|app: &app::App| {
-                whats_rs::backdrop::transparent_window(
-                    app.palette.vibrant(),
-                    app.palette.window.a() < 255,
-                )
+            let (vibrant, see_through) = lease.peek(|app: &app::App| {
+                (app.palette.vibrant(), app.palette.window.a() < 255)
             });
-            whats_rs::backdrop::set_window_transparent(transparent);
             let geometry = if demo {
                 fastframe_shell::window::Geometry::default()
             } else {
@@ -493,20 +484,8 @@ fn run() -> eframe::Result<()> {
             };
             #[cfg(feature = "demo")]
             let shot = shot.clone();
-            #[cfg(feature = "demo")]
-            let tour = cli.demo_tour.then(|| {
-                whats_rs::demo::tour::Tour::scripted(
-                    tour_script(&cli.demo_tour_script),
-                    cli.demo_tour_delay.map(std::time::Duration::from_millis),
-                    cli.demo_tour_events.clone(),
-                    cli.demo_tour_frames
-                        .clone()
-                        .map(|dir| whats_rs::demo::tour::Capture {
-                            dir,
-                            fps: cli.demo_fps.unwrap_or(30),
-                        }),
-                )
-            });
+            let receipt = std::rc::Rc::new(std::cell::RefCell::new(update_receipt.take()));
+            let lease = std::rc::Rc::new(lease);
             // A window made for a clicked notification activates itself with
             // the token the click brought, which ends GNOME's busy cursor
             // (#1072). Taken everywhere, so a token never waits for a later
@@ -518,68 +497,90 @@ fn run() -> eframe::Result<()> {
             }
             #[cfg(not(target_os = "linux"))]
             drop(activation);
-            eframe::run_native(
-                whats_rs::APP_NAME,
-                native_options(demo, geometry, transparent),
-                Box::new(move |cc| {
-                    let mut app = lease.take(&cc.egui_ctx);
-                    app.attach(&cc.egui_ctx);
-                    #[cfg(target_os = "linux")]
-                    app.attach_clipboard(
-                        raw_window_handle::HasDisplayHandle::display_handle(cc)
-                            .ok()
-                            .map(|display| display.as_raw()),
-                    );
-                    // Registered here rather than in `attach`, which headless
-                    // tests call too: they must never start a browser.
-                    #[cfg(all(unix, not(target_os = "macos")))]
-                    let links = whats_rs::opener::Links::default();
-                    #[cfg(all(unix, not(target_os = "macos")))]
-                    cc.egui_ctx.add_plugin(links.plugin());
-                    #[cfg(target_os = "windows")]
-                    cc.egui_ctx
-                        .add_plugin(whats_rs::opener::SystemLinks::default());
+            renderer::run_native(
+                choice,
+                &state_dir,
+                |_| {
+                    // Decided as each attempt is made: it cannot become
+                    // transparent later, and wgpu stays opaque for now.
+                    let transparent =
+                        whats_rs::backdrop::transparent_window(vibrant, see_through);
+                    whats_rs::backdrop::set_window_transparent(transparent);
+                    native_options(demo, geometry, transparent)
+                },
+                |_| {
+                    let lease = std::rc::Rc::clone(&lease);
+                    let receipt = std::rc::Rc::clone(&receipt);
                     #[cfg(feature = "demo")]
-                    if cli.demo_macos {
-                        whats_rs::theme::preview_macos(&cc.egui_ctx);
-                    }
-                    Ok(Box::new(Shell {
-                        app,
-                        window_recovery_checked: false,
+                    let shot = shot.clone();
+                    #[cfg(feature = "demo")]
+                    let tour = cli.demo_tour.then(|| {
+                        whats_rs::demo::tour::Tour::scripted(
+                            tour_script(&cli.demo_tour_script),
+                            cli.demo_tour_delay.map(std::time::Duration::from_millis),
+                            cli.demo_tour_events.clone(),
+                            cli.demo_tour_frames
+                                .clone()
+                                .map(|dir| whats_rs::demo::tour::Capture {
+                                    dir,
+                                    fps: cli.demo_fps.unwrap_or(30),
+                                }),
+                        )
+                    });
+                    #[cfg(feature = "demo")]
+                    let demo_macos = cli.demo_macos;
+                    Box::new(move |cc| {
+                        let lease = (*lease).clone();
+                        let mut app = lease.take(&cc.egui_ctx);
+                        app.attach(&cc.egui_ctx);
+                        #[cfg(target_os = "linux")]
+                        app.attach_clipboard(
+                            raw_window_handle::HasDisplayHandle::display_handle(cc)
+                                .ok()
+                                .map(|display| display.as_raw()),
+                        );
+                        // Registered here rather than in `attach`, which headless
+                        // tests call too: they must never start a browser.
                         #[cfg(all(unix, not(target_os = "macos")))]
-                        links,
-                        stalls: Default::default(),
-                        #[cfg(windows)]
-                        touchpad: Default::default(),
-                        transparent,
-                        update_receipt: receipt,
+                        let links = whats_rs::opener::Links::default();
+                        #[cfg(all(unix, not(target_os = "macos")))]
+                        cc.egui_ctx.add_plugin(links.plugin());
                         #[cfg(target_os = "windows")]
-                        taskbar: Default::default(),
+                        cc.egui_ctx
+                            .add_plugin(whats_rs::opener::SystemLinks::default());
                         #[cfg(feature = "demo")]
-                        shot,
-                        #[cfg(feature = "demo")]
-                        hover: demo_hover,
-                        #[cfg(feature = "demo")]
-                        open_popup: demo_popup,
-                        #[cfg(feature = "demo")]
-                        tour,
-                    }))
-                }),
+                        if demo_macos {
+                            whats_rs::theme::preview_macos(&cc.egui_ctx);
+                        }
+                        let transparent =
+                            whats_rs::backdrop::transparent_window(vibrant, see_through);
+                        Ok(Box::new(Shell {
+                            app,
+                            window_recovery_checked: false,
+                            #[cfg(all(unix, not(target_os = "macos")))]
+                            links,
+                            stalls: Default::default(),
+                            #[cfg(windows)]
+                            touchpad: Default::default(),
+                            transparent,
+                            update_receipt: receipt.borrow_mut().take(),
+                            #[cfg(target_os = "windows")]
+                            taskbar: Default::default(),
+                            #[cfg(feature = "demo")]
+                            shot,
+                            #[cfg(feature = "demo")]
+                            hover: demo_hover,
+                            #[cfg(feature = "demo")]
+                            open_popup: demo_popup,
+                            #[cfg(feature = "demo")]
+                            tour,
+                        }))
+                    })
+                },
             )
         })?;
     drop(instance);
     Ok(())
-}
-
-/// Whether eframe stopped because the graphics driver gave it no usable
-/// OpenGL: no pixel format, no context of any version it asks for, or a
-/// context the renderer cannot use.
-#[cfg(windows)]
-fn is_graphics_failure(error: &eframe::Error) -> bool {
-    matches!(
-        error,
-        eframe::Error::Glutin(_) | eframe::Error::NoGlutinConfigs(..) | eframe::Error::OpenGL(_)
-    )
 }
 
 // Only the two functions below read the interface's catalogs, and only
@@ -606,7 +607,7 @@ fn startup_failure_text(
     let summary = if graphics {
         i18n::gettext(
             locale,
-            "whats-rs could not start because the graphics driver does not offer OpenGL 2.1 or newer, which whats-rs needs to draw its window.\n\nInstall the current driver from the maker of the graphics chip (Intel, AMD or NVIDIA). The Microsoft Basic Display Adapter, some virtual machines and some remote desktop sessions offer no usable OpenGL.",
+            "whats-rs could not start because the graphics driver could not draw its window with OpenGL 2.1 or newer, Vulkan or DirectX 12.\n\nInstall the current driver from the maker of the graphics chip (Intel, AMD or NVIDIA). The Microsoft Basic Display Adapter, some virtual machines and some remote desktop sessions offer no usable graphics driver.",
         )
         .into_owned()
     } else {
@@ -639,7 +640,7 @@ fn startup_failure_dialog(error: &eframe::Error) {
     let dirs = paths::AppDirs::discover();
     let text = startup_failure_text(
         startup_failure_locale(&dirs.settings_file()),
-        is_graphics_failure(error),
+        renderer::is_graphics_failure(error),
         &error.to_string(),
         &dirs.log_file(),
     );
@@ -1346,6 +1347,21 @@ mod startup_failure_tests {
         assert!(text.contains("graphics driver"));
         assert!(text.contains("ES context with wgl is not present"));
         assert!(text.contains(&log.display().to_string()));
+    }
+
+    #[test]
+    fn a_wgpu_failure_is_told_as_a_graphics_failure() {
+        let error = eframe::Error::Wgpu(
+            eframe::egui_wgpu::WgpuError::NoSurfaceFormatsAvailable,
+        );
+        let text = startup_failure_text(
+            ENGLISH,
+            whats_rs::renderer::is_graphics_failure(&error),
+            &error.to_string(),
+            std::path::Path::new("whats-rs.log"),
+        );
+        assert!(text.contains("OpenGL 2.1 or newer, Vulkan or DirectX 12"));
+        assert!(text.contains("There was no valid format for the surface at all."));
     }
 
     #[test]

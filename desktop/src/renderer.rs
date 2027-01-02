@@ -1,24 +1,31 @@
 //! Choosing the graphics backend: OpenGL (glow) or wgpu (Vulkan/DX12/Metal).
 //!
 //! Windows defaults to wgpu so drivers whose OpenGL path misdraws the window
-//! still paint. The choice can be overridden for a run with
-//! `--renderer glow` / `--renderer wgpu`, or persistently by writing `glow` or
-//! `wgpu` to the `renderer` file in the profile's state directory. If a
-//! renderer cannot create its window, the process is relaunched once with the
-//! other one.
+//! still paint. Linux and macOS stay on glow for now. The choice can be
+//! overridden for a run with `--renderer glow` / `--renderer wgpu`, or
+//! persistently by writing `glow` or `wgpu` to the `renderer` file in the
+//! profile's state directory. If the selected renderer cannot open a window,
+//! the other one is tried in the same process; when that fallback works its
+//! choice is saved to the marker so later launches skip the failing renderer.
 
-use std::ffi::OsString;
+use std::cell::Cell;
+use std::fmt::Display;
+use std::io;
+use std::panic::AssertUnwindSafe;
 use std::path::Path;
+use std::rc::Rc;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::Mutex;
 
 /// The renderer chosen for this process. Reading it defaults to glow until
 /// [`activate`] runs, which keeps tests and tools that never create a window
 /// on the behaviour they had before wgpu was added.
 static WGPU: AtomicBool = AtomicBool::new(false);
-static CHOSEN: AtomicBool = AtomicBool::new(false);
+/// The renderer that last opened a window in this process. Later windows use
+/// it first instead of retrying a renderer that failed on the first one.
+static WORKED: Mutex<Option<Choice>> = Mutex::new(None);
 
 const MARKER: &str = "renderer";
-const RETRY_ENV: &str = "WHATS_RS_RENDERER_RETRY";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Choice {
@@ -36,13 +43,13 @@ impl Choice {
 
     pub fn parse(text: &str) -> Option<Self> {
         match text.trim().to_ascii_lowercase().as_str() {
-            "glow" | "opengl" | "gl" => Some(Self::Glow),
-            "wgpu" | "vulkan" | "vk" => Some(Self::Wgpu),
+            "glow" => Some(Self::Glow),
+            "wgpu" => Some(Self::Wgpu),
             _ => None,
         }
     }
 
-    fn other(self) -> Self {
+    pub(crate) fn other(self) -> Self {
         match self {
             Self::Glow => Self::Wgpu,
             Self::Wgpu => Self::Glow,
@@ -66,18 +73,29 @@ pub fn default_choice() -> Choice {
 /// starting.
 pub fn resolve(cli: Option<&str>, state_dir: &Path) -> Result<Choice, String> {
     if let Some(value) = cli {
-        return Choice::parse(value).ok_or_else(|| {
-            format!("Unknown renderer '{value}'; use 'glow' or 'wgpu' (Vulkan).")
-        });
+        return Choice::parse(value)
+            .ok_or_else(|| format!("Unknown renderer '{value}'; use 'glow' or 'wgpu'."));
     }
-    if let Ok(text) = std::fs::read_to_string(state_dir.join(MARKER)) {
-        let trimmed = text.trim();
-        if !trimmed.is_empty() {
-            if let Some(choice) = Choice::parse(trimmed) {
-                return Ok(choice);
+    let path = state_dir.join(MARKER);
+    match std::fs::read_to_string(&path) {
+        Ok(text) => {
+            let text = text.strip_prefix('\u{feff}').unwrap_or(&text);
+            let trimmed = text.trim();
+            if !trimmed.is_empty() {
+                if let Some(choice) = Choice::parse(trimmed) {
+                    return Ok(choice);
+                }
+                let shown: String = trimmed.chars().take(40).collect();
+                log::warn!(
+                    "ignoring unknown renderer in {}: {shown:?}",
+                    path.display()
+                );
             }
-            log::warn!("ignoring unknown renderer in {}: {trimmed:?}", state_dir.join(MARKER).display());
         }
+        Err(error) if error.kind() != io::ErrorKind::NotFound => {
+            log::warn!("could not read renderer marker {}: {error}", path.display());
+        }
+        Err(_) => {}
     }
     Ok(default_choice())
 }
@@ -85,12 +103,6 @@ pub fn resolve(cli: Option<&str>, state_dir: &Path) -> Result<Choice, String> {
 /// Records the renderer for this process before any window is created.
 pub fn activate(choice: Choice) {
     WGPU.store(choice == Choice::Wgpu, Ordering::Relaxed);
-    CHOSEN.store(true, Ordering::Relaxed);
-}
-
-/// Whether a renderer has been chosen in this process.
-pub fn chosen() -> bool {
-    CHOSEN.load(Ordering::Relaxed)
 }
 
 pub fn active() -> Choice {
@@ -103,6 +115,30 @@ pub fn active() -> Choice {
 
 pub fn active_wgpu() -> bool {
     WGPU.load(Ordering::Relaxed)
+}
+
+/// Saves a working fallback so the next launch does not try the failing
+/// renderer again unless the marker or `--renderer` says otherwise.
+fn save_marker(state_dir: &Path, choice: Choice) -> io::Result<()> {
+    std::fs::write(
+        state_dir.join(MARKER),
+        format!("{}\n", choice.as_str()),
+    )
+}
+
+fn remembered() -> Option<Choice> {
+    *WORKED
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+}
+
+/// The renderers to try for one window: the one that already worked in this
+/// process, or the chosen renderer followed by the other one.
+fn renderer_order(initial: Choice, remembered: Option<Choice>) -> Vec<Choice> {
+    match remembered {
+        Some(choice) => vec![choice],
+        None => vec![initial, initial.other()],
+    }
 }
 
 /// The eframe wgpu settings: Vulkan and DX12 on Windows (so DirectX 12 is
@@ -129,10 +165,11 @@ pub fn wgpu_options() -> eframe::egui_wgpu::WgpuConfiguration {
     }
 }
 
-/// Whether eframe failed before it could create or use a window because of the
-/// chosen graphics backend. Other startup errors (directories, logging, a
-/// busy profile) must not trigger a renderer retry.
-pub fn is_renderer_failure(error: &eframe::Error) -> bool {
+/// Whether eframe stopped because the graphics driver could not open or draw
+/// the window with any renderer: no pixel format, context, adapter or surface
+/// only. Other startup errors (directories, logging, a busy profile) must not
+/// trigger a renderer retry.
+pub fn is_graphics_failure(error: &eframe::Error) -> bool {
     matches!(
         error,
         eframe::Error::Wgpu(_)
@@ -142,60 +179,103 @@ pub fn is_renderer_failure(error: &eframe::Error) -> bool {
     )
 }
 
-/// If this launch failed in the renderer and has not already retried, starts
-/// the same command line once with the other renderer. Returns true when a
-/// retry was launched, so the caller exits quietly instead of showing the
-/// startup failure dialog for the first renderer.
-pub fn relaunch_on_other(error: &eframe::Error) -> bool {
-    if !chosen() || !is_renderer_failure(error) || std::env::var_os(RETRY_ENV).is_some() {
-        return false;
-    }
-    let current = active();
-    let next = current.other();
-    let Ok(exe) = std::env::current_exe() else {
-        return false;
-    };
-    let args = retry_args(std::env::args_os().skip(1), next);
-    log::warn!(
-        "{} renderer failed; relaunching with {} ({error})",
-        current.as_str(),
-        next.as_str()
-    );
-    match std::process::Command::new(exe)
-        .args(&args)
-        .env(RETRY_ENV, "1")
-        .spawn()
-    {
-        Ok(_) => true,
-        Err(spawn_error) => {
-            log::warn!("could not relaunch with {}: {spawn_error}", next.as_str());
-            false
-        }
-    }
+fn panic_text(payload: &(dyn std::any::Any + Send)) -> String {
+    payload
+        .downcast_ref::<&str>()
+        .map(|text| (*text).to_owned())
+        .or_else(|| payload.downcast_ref::<String>().cloned())
+        .unwrap_or_else(|| "a panic without a message".to_owned())
 }
 
-/// The command line for a fallback launch: remove an earlier `--renderer`
-/// option (both `--renderer X` and `--renderer=X`) and append the new one.
-pub fn retry_args(
-    args: impl IntoIterator<Item = OsString>,
-    next: Choice,
-) -> Vec<OsString> {
-    let mut out = Vec::new();
-    let mut args = args.into_iter();
-    while let Some(arg) = args.next() {
-        let text = arg.to_string_lossy();
-        if text == "--renderer" {
-            let _ = args.next();
-            continue;
+/// Tries each renderer in `order` until one opens and finishes a window.
+/// Another renderer is tried only when the window never started and the
+/// error says the graphics driver could not open it.
+fn try_renderers<E: Display>(
+    order: &[Choice],
+    mut open: impl FnMut(Choice) -> (Result<(), E>, bool),
+    is_graphics: impl Fn(&E) -> bool,
+) -> Result<Choice, E> {
+    let mut renderers = order.iter().peekable();
+    while let Some(&renderer) = renderers.next() {
+        let (result, started) = open(renderer);
+        let Err(error) = result else {
+            return Ok(renderer);
+        };
+        let graphics = !started && is_graphics(&error);
+        match renderers.peek() {
+            Some(next) if graphics => {
+                log::warn!(
+                    "{} renderer cannot draw the window ({error}); trying {}",
+                    renderer.as_str(),
+                    next.as_str()
+                );
+            }
+            _ => return Err(error),
         }
-        if text.starts_with("--renderer=") {
-            continue;
-        }
-        out.push(arg);
     }
-    out.push(OsString::from("--renderer"));
-    out.push(OsString::from(next.as_str()));
-    out
+    unreachable!("there is always at least one renderer to try")
+}
+
+/// Runs `eframe::run_native` for the chosen renderer, retrying once with the
+/// other renderer if the window could not be created. Options and the app
+/// creator are rebuilt for each attempt; the app stays in its shell lease
+/// until a window actually opens.
+pub fn run_native<'app>(
+    initial: Choice,
+    state_dir: &Path,
+    mut options: impl FnMut(Choice) -> eframe::NativeOptions,
+    mut app_creator: impl FnMut(Choice) -> eframe::AppCreator<'app>,
+) -> eframe::Result {
+    let order = renderer_order(initial, remembered());
+    try_renderers(
+        &order,
+        |choice| {
+            activate(choice);
+            let started = Rc::new(Cell::new(false));
+            let creator = app_creator(choice);
+            let flag = Rc::clone(&started);
+            let marker_dir = state_dir.to_path_buf();
+            let creator: eframe::AppCreator<'app> = Box::new(move |cc| {
+                flag.set(true);
+                *WORKED
+                    .lock()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(choice);
+                if choice != initial
+                    && let Err(error) = save_marker(&marker_dir, choice)
+                {
+                    log::warn!(
+                        "could not save renderer marker {}: {error}",
+                        marker_dir.join(MARKER).display()
+                    );
+                }
+                creator(cc)
+            });
+            let mut native = options(choice);
+            native.renderer = match choice {
+                Choice::Glow => eframe::Renderer::Glow,
+                Choice::Wgpu => eframe::Renderer::Wgpu,
+            };
+            // wgpu can panic when its surface cannot be configured, which is
+            // one more renderer that cannot draw when no window started yet.
+            let outcome =
+                std::panic::catch_unwind(AssertUnwindSafe(|| {
+                    eframe::run_native(crate::APP_NAME, native, creator)
+                }));
+            match outcome {
+                Ok(result) => (result, started.get()),
+                Err(payload) if !started.get() => {
+                    let text = panic_text(&*payload);
+                    (
+                        Err(eframe::Error::AppCreation(io::Error::other(text).into())),
+                        false,
+                    )
+                }
+                Err(payload) => std::panic::resume_unwind(payload),
+            }
+        },
+        is_graphics_failure,
+    )
+    .map(|_| ())
 }
 
 #[cfg(test)]
@@ -203,11 +283,12 @@ mod tests {
     use super::*;
 
     #[test]
-    fn cli_names_accept_both_spellings_and_reject_junk() {
+    fn cli_names_accept_the_two_renderers_and_reject_junk() {
         assert_eq!(Choice::parse("glow"), Some(Choice::Glow));
-        assert_eq!(Choice::parse("opengl"), Some(Choice::Glow));
         assert_eq!(Choice::parse(" wgpu "), Some(Choice::Wgpu));
-        assert_eq!(Choice::parse("Vulkan"), Some(Choice::Wgpu));
+        assert_eq!(Choice::parse("WGPU"), Some(Choice::Wgpu));
+        assert_eq!(Choice::parse("opengl"), None);
+        assert_eq!(Choice::parse("vulkan"), None);
         assert_eq!(Choice::parse("metal"), None);
         assert!(resolve(Some("metal"), Path::new(".")).is_err());
     }
@@ -218,46 +299,113 @@ mod tests {
         std::fs::write(dir.path().join(MARKER), "glow\n").unwrap();
         assert_eq!(resolve(None, dir.path()).unwrap(), Choice::Glow);
         assert_eq!(resolve(Some("wgpu"), dir.path()).unwrap(), Choice::Wgpu);
+        std::fs::write(dir.path().join(MARKER), "\u{feff}wgpu\r\n").unwrap();
+        assert_eq!(resolve(None, dir.path()).unwrap(), Choice::Wgpu);
         std::fs::write(dir.path().join(MARKER), "nonsense").unwrap();
         assert_eq!(resolve(None, dir.path()).unwrap(), default_choice());
+        std::fs::write(dir.path().join(MARKER), "").unwrap();
+        assert_eq!(resolve(None, dir.path()).unwrap(), default_choice());
+        let unreadable = tempfile::tempdir().unwrap();
+        std::fs::create_dir(unreadable.path().join(MARKER)).unwrap();
+        assert_eq!(resolve(None, unreadable.path()).unwrap(), default_choice());
     }
 
     #[test]
-    fn retry_args_replace_an_existing_renderer_and_keep_the_rest() {
-        let args = ["--start-hidden", "--renderer", "wgpu", "--verbose", "123"]
-            .into_iter()
-            .map(OsString::from)
-            .collect::<Vec<_>>();
+    fn order_tries_the_other_renderer_once_and_remembers_the_one_that_worked() {
         assert_eq!(
-            retry_args(args.clone(), Choice::Glow),
-            vec![
-                OsString::from("--start-hidden"),
-                OsString::from("--verbose"),
-                OsString::from("123"),
-                OsString::from("--renderer"),
-                OsString::from("glow"),
-            ]
+            renderer_order(Choice::Wgpu, None),
+            [Choice::Wgpu, Choice::Glow]
         );
-        let inline = ["--renderer=glow", "123"]
-            .into_iter()
-            .map(OsString::from)
-            .collect::<Vec<_>>();
         assert_eq!(
-            retry_args(inline, Choice::Wgpu),
-            vec![
-                OsString::from("123"),
-                OsString::from("--renderer"),
-                OsString::from("wgpu"),
-            ]
+            renderer_order(Choice::Glow, None),
+            [Choice::Glow, Choice::Wgpu]
+        );
+        assert_eq!(
+            renderer_order(Choice::Wgpu, Some(Choice::Glow)),
+            [Choice::Glow]
         );
     }
 
     #[test]
-    fn wgpu_backend_mask_is_non_empty() {
+    fn fallback_retries_only_a_graphics_failure_before_the_window_started() {
+        let mut tried = Vec::new();
+        let worked = try_renderers(
+            &[Choice::Wgpu, Choice::Glow],
+            |choice| {
+                tried.push(choice);
+                match choice {
+                    Choice::Wgpu => (Err("no surface"), false),
+                    Choice::Glow => (Ok(()), true),
+                }
+            },
+            |error| *error == "no surface",
+        );
+        assert_eq!(worked, Ok(Choice::Glow));
+        assert_eq!(tried, [Choice::Wgpu, Choice::Glow]);
+
+        let mut tried = Vec::new();
+        let failed = try_renderers(
+            &[Choice::Wgpu, Choice::Glow],
+            |choice| {
+                tried.push(choice);
+                (Err("not the driver"), false)
+            },
+            |error| *error == "no surface",
+        );
+        assert_eq!(failed, Err("not the driver"));
+        assert_eq!(tried, [Choice::Wgpu]);
+
+        let mut tried = Vec::new();
+        let failed = try_renderers(
+            &[Choice::Wgpu, Choice::Glow],
+            |choice| {
+                tried.push(choice);
+                (Err("no surface"), true)
+            },
+            |error| *error == "no surface",
+        );
+        assert_eq!(failed, Err("no surface"));
+        assert_eq!(tried, [Choice::Wgpu]);
+    }
+
+    #[test]
+    fn a_saved_fallback_is_read_on_the_next_launch() {
+        let dir = tempfile::tempdir().unwrap();
+        save_marker(dir.path(), Choice::Glow).unwrap();
+        assert_eq!(
+            std::fs::read_to_string(dir.path().join(MARKER)).unwrap(),
+            "glow\n"
+        );
+        assert_eq!(resolve(None, dir.path()).unwrap(), Choice::Glow);
+    }
+
+    #[test]
+    fn wgpu_failures_count_as_graphics_failures() {
+        let error = eframe::Error::Wgpu(
+            eframe::egui_wgpu::WgpuError::NoSurfaceFormatsAvailable,
+        );
+        assert!(is_graphics_failure(&error));
+        assert!(!is_graphics_failure(&eframe::Error::AppCreation(
+            "not graphics".into()
+        )));
+    }
+
+    #[test]
+    fn wgpu_backend_mask_covers_the_platforms_backends() {
         let options = wgpu_options();
         let eframe::egui_wgpu::WgpuSetup::CreateNew(setup) = options.wgpu_setup else {
             panic!("new wgpu setup expected");
         };
-        assert!(!setup.instance_descriptor.backends.is_empty());
+        let backends = setup.instance_descriptor.backends;
+        if std::env::var_os("WGPU_BACKEND").is_none() {
+            if cfg!(windows) {
+                assert!(backends.contains(eframe::wgpu::Backends::VULKAN));
+                assert!(backends.contains(eframe::wgpu::Backends::DX12));
+            } else if cfg!(target_os = "macos") {
+                assert_eq!(backends, eframe::wgpu::Backends::METAL);
+            } else {
+                assert_eq!(backends, eframe::wgpu::Backends::VULKAN);
+            }
+        }
     }
 }
