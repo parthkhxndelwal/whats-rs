@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { Readable } from 'node:stream';
 import { afterEach, beforeEach, test } from 'node:test';
-import { generateWAMessageContent, proto } from 'baileys';
+import { generateWAMessage, generateWAMessageContent, proto } from 'baileys';
 import type { downloadMediaMessage, WASocket } from 'baileys';
 import { Store } from '../src/store.ts';
 import { supportsClearKeepStarred, WhatsApp } from '../src/wa.ts';
@@ -1236,6 +1236,95 @@ test('refused chat deletion keeps raw history and emits no deletion', async () =
   await assert.rejects(wa.deleteChat(scopedDelete()), /fixture refusal/);
   assert.deepEqual(drain(), []);
   assert.ok(store.getRaw(PEER, 'M1'));
+});
+
+function receiveAlbum() {
+  const key = (id: string) => ({ remoteJid: PEER, id, fromMe: false });
+  receive({ key: key('A'), message: { albumMessage: { expectedImageCount: 1, expectedVideoCount: 1 } } });
+  for (const [id, kind] of [['V', 'videoMessage'], ['I', 'imageMessage']] as const) {
+    const messageContextInfo = { messageAssociation: { associationType: 1, parentMessageKey: key('A'), messageIndex: id === 'I' ? 0 : 1 } };
+    const media = {
+      caption: 'Caption ' + id, directPath: '/existing/' + id, mediaKey: Buffer.alloc(32, 7),
+      contextInfo: { forwardingScore: 2, mentionedJid: [PEER], stanzaId: 'quoted', quotedMessage: { conversation: 'old' } },
+    };
+    const message = id === 'I' ? { [kind]: media, messageContextInfo }
+      : { associatedChildMessage: { message: { [kind]: media } }, messageContextInfo };
+    receive({ key: key(id), message });
+  }
+}
+
+test('a forward reuses ordered album media with a fresh key and timer for each destination', async () => {
+  receiveAlbum();
+  store.setExpiry(OTHER, 86400);
+  const sent: any[] = [];
+  sock.sendMessage = async (to, content, options) => {
+    const message = await generateWAMessage(to, content, {
+      ...options, userJid: ME, messageId: 'new-' + sent.length,
+      upload: async () => assert.fail('a forward must reuse the existing media'),
+    });
+    sent.push({ to, content, message: message.message, key: message.key });
+    return message as any;
+  };
+  Object.assign(sock, {
+    async relayMessage(to: string, message: any, options: any) {
+      sent.push({ to, message: proto.Message.decode(proto.Message.encode(message).finish()), key: { id: options.messageId } });
+    },
+    async upsertMessage(child: any, type: string) {
+      assert.equal(type, 'append');
+      assert.equal(child.key.id, sent.at(-1).key.id);
+    },
+  });
+  for (const to of [OTHER, ME]) {
+    const start = sent.length;
+    await wa.forward({ chat: PEER, ids: ['V', 'I'], to });
+    assert.equal(sent.length, start + 3);
+    const [parent, photo, video] = sent.slice(start);
+    assert.deepEqual(parent.content.album, { expectedImageCount: 1, expectedVideoCount: 1 });
+    assert.equal(parent.key.remoteJid, to);
+    assert.equal(parent.key.id, 'new-' + start);
+    assert.equal(parent.message.albumMessage.contextInfo?.expiration || 0, to === OTHER ? 86400 : 0);
+    for (const [item, id, media] of [[photo, 'I', photo.message.imageMessage], [video, 'V', video.message.videoMessage]]) {
+      assert.equal(item.to, to);
+      const link = item.message.messageContextInfo.messageAssociation;
+      assert.equal(link.associationType, 1);
+      assert.equal(link.parentMessageKey.id, parent.key.id);
+      assert.equal(link.parentMessageKey.remoteJid, to);
+      assert.equal(link.messageIndex, id === 'I' ? 0 : 1);
+      assert.equal(media.caption, 'Caption ' + id);
+      assert.equal(media.directPath, '/existing/' + id);
+      assert.deepEqual(Buffer.from(media.mediaKey), Buffer.alloc(32, 7));
+      assert.equal(media.contextInfo.forwardingScore, 3);
+      assert.equal(media.contextInfo.quotedMessage ?? null, null);
+      assert.equal(media.contextInfo.mentionedJid?.length ?? 0, 0);
+      assert.equal(media.contextInfo.expiration || 0, to === OTHER ? 86400 : 0);
+    }
+  }
+});
+
+test('single, mixed and incomplete forwards shed their source association', async () => {
+  receiveAlbum();
+  receive();
+  await wa.forward({ chat: PEER, id: 'I', to: OTHER });
+  await wa.forward({ chat: PEER, ids: ['I', 'M1'], to: OTHER });
+  receive({ key: { remoteJid: PEER, id: 'A', fromMe: false }, message: { albumMessage: { expectedImageCount: 2, expectedVideoCount: 1 } } });
+  await wa.forward({ chat: PEER, ids: ['I', 'V'], to: OTHER });
+  assert.deepEqual(sock.calls.map(call => call[2].forward.key.id), ['I', 'I', 'M1', 'I', 'V']);
+  for (const [, , content] of sock.calls) {
+    assert.equal(content.association, undefined);
+    assert.ok(!content.forward.message.messageContextInfo?.messageAssociation);
+  }
+});
+
+test('an album refuses offline and missing media before sending, and stops on a failed parent', async () => {
+  receiveAlbum();
+  const params = { chat: PEER, ids: ['I', 'V'], to: OTHER };
+  sock.getStatus = () => 'closed';
+  await assert.rejects(wa.forward(params), /offline/);
+  sock.getStatus = () => 'open';
+  await assert.rejects(wa.forward({ ...params, ids: ['I', 'missing'] }), /not found/);
+  assert.equal(sock.calls.length, 0);
+  await assert.rejects(wa.forward(params), /album not sent/);
+  assert.equal(sock.calls.length, 1);
 });
 
 test('photos sent together name their album', () => {

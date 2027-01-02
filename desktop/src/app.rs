@@ -12631,7 +12631,19 @@ impl App {
                     });
                 }
             }
-            Action::ShowDialog(dialog) => {
+            Action::ShowDialog(mut dialog) => {
+                // A collapsed row may offer a whole album. Explicit checkboxes
+                // take precedence over that expansion. A viewer sends one ID.
+                if let Dialog::Forward { chat, messages } = &mut dialog
+                    && messages.len() > 1
+                    && let Some((selected_chat, checked)) = &self.selection
+                    && selected_chat == chat
+                {
+                    messages.retain(|id| checked.contains(id));
+                    if messages.is_empty() {
+                        return;
+                    }
+                }
                 if !self.dialog_allowed(&dialog) {
                     return;
                 }
@@ -19450,6 +19462,26 @@ mod tests {
     }
 
     #[test]
+    fn one_checked_tile_cannot_expand_to_the_album_for_multiple_destinations() {
+        let mut app = app();
+        let (backend, mut commands) = Backend::recording();
+        app.backend = backend;
+        let ctx = egui::Context::default();
+        app.selection = Some(("source".into(), vec!["b".into()]));
+        app.apply(Action::ShowDialog(forward_dialog(&["a", "b", "c"])), &ctx);
+        assert_eq!(app.dialog, Some(forward_dialog(&["b"])));
+        for to in ["first", "second"] {
+            app.chats.push(Chat::new(to.into(), to.into()));
+            app.apply(Action::ToggleForwardRecipient(to.into()), &ctx);
+        }
+        app.apply(Action::ReviewForward, &ctx);
+        app.apply(Action::ConfirmForward, &ctx);
+        assert_eq!(sent_forwards(&mut commands), [(
+            "source".to_owned(), vec!["b".to_owned()], vec!["first".to_owned(), "second".to_owned()]
+        )]);
+    }
+
+    #[test]
     fn forwarding_takes_at_most_five_chats() {
         let mut app = app();
         let (backend, mut commands) = Backend::recording();
@@ -23972,6 +24004,27 @@ mod tests {
             "1@s.whatsapp.net".into(),
             format!("m{index}"),
         ));
+    }
+
+    #[test]
+    fn viewer_forward_only_sends_the_current_album_tile() {
+        let mut app = app_with_album(3);
+        let (backend, mut commands) = Backend::recording();
+        app.backend = backend;
+        let ctx = egui::Context::default();
+        open_viewer(&mut app, 0);
+        app.apply(Action::ViewerStep(1), &ctx);
+        let preview = app.image_preview.as_ref().unwrap();
+        let chat = preview.chat().to_owned();
+        for action in crate::ui::image_preview::viewer_forward(&chat, preview) {
+            app.apply(action, &ctx);
+        }
+        assert!(app.image_preview.is_none());
+        app.chats.push(Chat::new("target".into(), "Target".into()));
+        app.apply(Action::ToggleForwardRecipient("target".into()), &ctx);
+        app.apply(Action::ReviewForward, &ctx);
+        app.apply(Action::ConfirmForward, &ctx);
+        assert_eq!(sent_forwards(&mut commands), [(chat, vec!["m1".into()], vec!["target".into()])]);
     }
 
     #[test]

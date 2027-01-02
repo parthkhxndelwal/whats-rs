@@ -324,11 +324,17 @@ fn backfill(archive: &Archive, value: &Value, events: &mut Vec<Event>) -> Result
                             continue;
                         };
                         media.album = Some(parent.into());
-                    } else if !message.edited {
-                        message.content = Content::Unsupported {
-                            what: "Album".into(),
-                        };
+                        if let Some(index) = row["albumIndex"].as_i64() {
+                            archive.set_album_index(chat, id, index)?;
+                        }
                     } else {
+                        // Older bridges filed the protocol header as an unsupported row.
+                        if matches!(&message.content, Content::Unsupported { what } if what == "Album")
+                            && archive.remove_hidden_message(chat, id)?
+                        {
+                            events.push(Event::MessageDeleted { chat: chat.into(), id: id.into() });
+                            push_chat(archive, chat, events)?;
+                        }
                         continue;
                     }
                 }

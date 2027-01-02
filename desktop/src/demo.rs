@@ -18474,10 +18474,7 @@ mod tests {
         );
     }
 
-    /// A right-click on one album tile opens the menu for that member, so
-    /// Reply quotes the picture under the pointer rather than the first.
-    #[test]
-    fn the_menu_of_an_album_tile_acts_on_that_member() {
+    fn album_tile_menu_action(label: &str) -> App {
         let mut app = app();
         media_album_sample(&mut app, true);
         let chat = app.open_chat.clone().unwrap();
@@ -18512,8 +18509,8 @@ mod tests {
         );
         let reply = accessible_nodes(&mut app, &ctx, Vec::new())
             .into_iter()
-            .find(|(label, _, _)| label == "Reply")
-            .expect("the menu offers Reply")
+            .find(|(name, _, _)| name == label)
+            .expect("the album menu offers the action")
             .2;
         for pressed in [true, false] {
             frame_with(
@@ -18531,7 +18528,30 @@ mod tests {
             );
         }
         render(&mut app, &ctx);
+        app
+    }
+
+    #[test]
+    fn the_menu_of_an_album_tile_acts_on_that_member() {
+        let app = album_tile_menu_action("Reply");
         assert_eq!(app.reply_to.as_deref(), Some("album-2"));
+    }
+
+    #[test]
+    fn album_menu_and_shortcut_forward_all_tiles_in_order() {
+        let mut app = app();
+        media_album_sample(&mut app, true);
+        let ctx = egui::Context::default();
+        app.attach(&ctx);
+        render(&mut app, &ctx);
+        focus_messages(&mut app, &ctx);
+        press_key(&mut app, &ctx, egui::Key::F, egui::Modifiers::NONE);
+        for result in [app, album_tile_menu_action("Forward")] {
+            assert!(
+                matches!(&result.dialog, Some(Dialog::Forward { messages, .. })
+                if messages == &["album-0", "album-1", "album-2", "album-3"])
+            );
+        }
     }
 
     /// Our own albums lay their tiles out in reading order even though an
@@ -24420,10 +24440,9 @@ mod tests {
         );
     }
 
-    /// In an album the hover Forward acts on the hovered photo, so that photo,
-    /// not the first, decides whether it is offered.
+    /// Hovering any tile forwards the entire album only once all items are ready.
     #[test]
-    fn album_hover_forward_follows_the_hovered_photo() {
+    fn album_hover_forward_requires_every_member_and_keeps_order() {
         let forwards = |first: Delivery, hovered: Delivery| {
             let mut app = app();
             media_album_sample(&mut app, true);
@@ -24479,14 +24498,15 @@ mod tests {
             frame_with(&mut app, &ctx, vec![press(false)]);
             matches!(
                 &app.dialog,
-                Some(Dialog::Forward { messages, .. }) if messages == &["album-2".to_owned()]
+                Some(Dialog::Forward { messages, .. }) if messages == &["album-0", "album-1", "album-2", "album-3"]
             )
         };
         assert!(
             !forwards(Delivery::Sent, Delivery::Pending),
             "an uploading photo"
         );
-        assert!(forwards(Delivery::Pending, Delivery::Sent), "a sent photo");
+        assert!(!forwards(Delivery::Pending, Delivery::Sent));
+        assert!(forwards(Delivery::Sent, Delivery::Sent));
     }
 
     /// The hover control is beside the bubble, so double-click reply and the

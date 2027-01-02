@@ -3125,7 +3125,7 @@ fn album_id(message: &Message) -> Option<&str> {
     match &message.content {
         Content::Image { media, .. }
         | Content::Video {
-            media, note: false, ..
+            media, note: false, gif: false, ..
         } => media.album.as_deref(),
         _ => None,
     }
@@ -5564,15 +5564,15 @@ fn reaction_affordance(
         step
     };
     let forward_rect = rect.translate(vec2(outward, 0.0));
-    // In an album Forward acts on the member last hovered (kept below), so
-    // that member decides whether it is offered.
+    // Only loose runs forward the hovered item. A protocol album travels together.
     let album_target = bubble.id.with("album-hover-target");
     let hovered = ui.ctx().data(|data| data.get_temp::<String>(album_target));
     let target = hovered
         .and_then(|id| album?.iter().find(|member| member.id == id))
         .unwrap_or(message);
+    let members = forward_members(target, album);
     let forward_fits = worth_forwarding(&target.content)
-        && crate::app::can_forward(target)
+        && members.iter().all(crate::app::can_forward)
         && bounds.contains_rect(forward_rect);
     let reach = if forward_fits {
         rect.union(forward_rect)
@@ -5583,12 +5583,7 @@ fn reaction_affordance(
         data.insert_temp(bubble.id.with("forward-rect"), forward_rect);
     });
     let revealed = reaction_affordance_visible(pointer, shown, reach);
-    // In an album the control acts on the item under the pointer, as the
-    // context menu does. Remember that item: by the time the click lands, the
-    // pointer has already left it for the control. It is dropped over anything
-    // else in the bubble, such as a caption, and once the controls are hidden,
-    // so Forward falls back to the message the row draws instead of forwarding
-    // an item from an earlier hover.
+    // Remember the hovered tile while the pointer crosses to the control.
     if !revealed {
         ui.ctx()
             .data_mut(|data| data.remove::<String>(album_target));
@@ -5647,16 +5642,7 @@ fn reaction_affordance(
             .bidi_hover_text(crate::i18n::gettext(view.locale, "Forward").as_ref())
             .clicked()
         {
-            // An album forwards the item the control is beside, not always
-            // its first member.
-            let target = ui
-                .ctx()
-                .data(|data| data.get_temp::<String>(album_target))
-                .unwrap_or_else(|| message.id.clone());
-            actions.push(Action::ShowDialog(Dialog::Forward {
-                chat: view.chat.id.clone(),
-                messages: vec![target],
-            }));
+            actions.push(forward_action(&view.chat.id, members));
         }
     }
 }
@@ -7064,7 +7050,7 @@ fn bubble_frame(
         popup.at_pointer_fixed()
     };
     let menu = popup.show(|ui| {
-        context_menu(ui, view, menu_target, MenuOrigin::Chat, actions);
+        context_menu(ui, view, menu_target, MenuOrigin::Chat(album), actions);
     });
     if let Some(menu) = &menu {
         ui.ctx()
@@ -8591,9 +8577,9 @@ fn message_menu_labels(locale: crate::i18n::Locale) -> Vec<String> {
 /// Where a message menu was opened from. A starred row has no composer, no
 /// selection bar, and no revoke window of its own, so the entries that need one
 /// ask for the chat to be opened at the message first.
-#[derive(Clone, Copy, PartialEq, Eq)]
-pub(crate) enum MenuOrigin {
-    Chat,
+#[derive(Clone, Copy)]
+pub(crate) enum MenuOrigin<'a> {
+    Chat(Option<&'a [Message]>),
     List,
 }
 
@@ -9034,14 +9020,18 @@ fn message_actions(
             });
         }
     }
-    if crate::app::can_forward(message)
+    let forward = match origin {
+        MenuOrigin::Chat(album) => forward_members(message, album),
+        MenuOrigin::List => std::slice::from_ref(message),
+    };
+    if forward.iter().all(crate::app::can_forward)
         && item(
             ui,
             Icon::ForwardAll,
             &crate::i18n::gettext(view.locale, "Forward"),
         )
     {
-        actions.push(forward_action(chat, &message.id));
+        actions.push(forward_action(chat, forward));
     }
     // A photo opens the viewer on its own click; a clip plays in its bubble
     // there, so this is how the album is reached from a chat that holds no
@@ -9514,11 +9504,33 @@ pub(crate) fn can_reply(content: &Content) -> bool {
     !matches!(content, Content::Revoked | Content::Call { .. })
 }
 
-/// The message menu's Forward: the forward dialog for this one message.
-pub(crate) fn forward_action(chat: &str, message: &str) -> Action {
+/// Loose runs share a layout only. Only an explicit parent expands a forward.
+fn forward_members<'a>(message: &'a Message, album: Option<&'a [Message]>) -> &'a [Message] {
+    album
+        .filter(|_| album_id(message).is_some())
+        .unwrap_or_else(|| std::slice::from_ref(message))
+}
+
+/// Keyboard focus may name any tile, including one inside a collapsed row.
+pub(crate) fn forward_key_action(messages: &[Message], message: &Message) -> Option<Action> {
+    let album = album_id(message).and_then(|_| {
+        let mut index = messages.iter().position(|row| row.id == message.id)?;
+        while album_continues(messages, index) {
+            index -= 1;
+        }
+        album_run(messages, index)
+    });
+    let members = forward_members(message, album);
+    members
+        .iter()
+        .all(crate::app::can_forward)
+        .then(|| forward_action(&message.chat, members))
+}
+
+fn forward_action(chat: &str, members: &[Message]) -> Action {
     Action::ShowDialog(Dialog::Forward {
         chat: chat.to_owned(),
-        messages: vec![message.to_owned()],
+        messages: members.iter().map(|row| row.id.clone()).collect(),
     })
 }
 
@@ -15508,6 +15520,10 @@ END:VCARD"
         assert_eq!(album_run(&messages, 4).map(<[Message]>::len), Some(4));
         assert!(album_run(&messages, 3).is_none());
         assert_eq!(row_starts(&messages, false), [0, 4]);
+        let hovered = &messages[2];
+        assert_eq!(forward_members(hovered, album_run(&messages, 0)), std::slice::from_ref(hovered));
+        assert!(matches!(forward_key_action(&messages, hovered),
+            Some(Action::ShowDialog(Dialog::Forward { messages, .. })) if messages == ["three"]));
         assert!(album_continues(&messages, 5));
         assert!(!album_continues(&messages, 4));
     }

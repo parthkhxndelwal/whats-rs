@@ -208,9 +208,9 @@ impl Mapping {
         }
         for (chat, mut messages) in pages {
             events.push(Event::ChatUpdated(Box::new(self.chats[&chat].clone())));
-            messages.sort_by(|left, right| {
-                (left.timestamp, &left.id).cmp(&(right.timestamp, &right.id))
-            });
+            // Siblings often share a second. Keep wire order for ties, since
+            // random message IDs carry no information about album position.
+            messages.sort_by_key(|message| message.timestamp);
             events.push(Event::Messages {
                 chat,
                 messages,
@@ -397,6 +397,10 @@ fn message(row: &Value) -> Option<Message> {
     let chat = nonempty(row, "chat")?;
     let from_me = row["fromMe"].as_bool()?;
     let kind = nonempty(row, "kind")?;
+    // Album headers carry counts and a key for the bridge, never a bubble.
+    if kind == "album" {
+        return None;
+    }
     let text = string(row, "text")?;
     let sender = nonempty(row, "sender").unwrap_or_else(|| {
         if !from_me && ChatKind::from_id(chat) == ChatKind::Direct {
@@ -412,7 +416,7 @@ fn message(row: &Value) -> Option<Message> {
         sender_name: nonempty(row, "senderName").map(str::to_owned),
         from_me,
         timestamp: row["ts"].as_i64()?,
-        history_order: None,
+        history_order: row["albumIndex"].as_i64(),
         content: content(row, kind, text),
         status: if from_me {
             delivery(row["status"].as_u64()?)?
@@ -531,7 +535,6 @@ fn content(row: &Value, kind: &str, text: &str) -> Content {
             live_location: false,
             once: None,
         },
-        "album" => unsupported(kind, "Album"),
         _ => unsupported(kind, text),
     }
 }

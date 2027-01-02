@@ -24,7 +24,7 @@ import { checkNumber, contactContent, savePerson, sharedCards } from './contacts
 import { browseCommunities, editGroup, groupAccess, groupCall, GroupFailure, groupId, groupLink, groupSnapshot, inspectCommunitySubgroup, inviteCode, invitePreview, memberIds, originalGroupInvite, privateGroupInvite, privateInviteAddress, supportsCommunityJoin } from './groups.ts';
 import { gifToMp4, listCallDevices, waveform } from './media.ts';
 import { actionableContent, interactiveButtons } from './interactive.ts';
-import { album, body, forwarded, hasEveryoneToken, mentions, message, messageEphemeral, muteSeconds, num, pinMillis, preview, scheduledPlaceholder, status, stickerSound, textPoll, viewOnce } from './convert.ts';
+import { album, albumIndex, body, forwarded, hasEveryoneToken, mentions, message, messageEphemeral, muteSeconds, num, pinMillis, preview, scheduledPlaceholder, status, stickerSound, textPoll, viewOnce } from './convert.ts';
 import { hdChild } from './hd.ts';
 import { isMotionPhoto, motionChild } from './motion.ts';
 import { lidAliasesFromKeys, readLidAliasesFromSqlite, type LidAliasPair, type LidMappingKeys } from './lid-aliases.ts';
@@ -2038,7 +2038,7 @@ export class WhatsApp {
 
   /** Once per account: what older versions left out of messages they stored. */
   async #backfill() {
-    if (this.#store.isDone('context6')) return;
+    if (this.#store.isDone('context7')) return;
     const newest = new Map<string, { ts: number; seconds: number }>();
     for (let at = { chat: '', id: '' }; ;) {
       const page = this.#store.rawAfter(at.chat, at.id, 300);
@@ -2046,7 +2046,7 @@ export class WhatsApp {
       if (!page.length) break;
       const messages: { chat: string; id: string; count: number }[] = [];
       const hidden: { chat: string; id: string }[] = [];
-      const albums: { chat: string; id: string; album?: string }[] = [];
+      const albums: { chat: string; id: string; album?: string; albumIndex?: number }[] = [];
       const previews: { chat: string; id: string; thumb?: string; link?: Link }[] = [];
       const mentioned: { chat: string; id: string; mentions: NonNullable<Message['mentions']> }[] = [];
       const waveforms: { chat: string; id: string; waveform: string }[] = [];
@@ -2064,7 +2064,7 @@ export class WhatsApp {
         const seen = preview(content);
         if (seen.thumb || seen.link) previews.push({ chat, id, ...seen });
         const parent = album(content);
-        if (parent) albums.push({ chat, id, album: parent });
+        if (parent) albums.push({ chat, id, album: parent, albumIndex: albumIndex(content) });
         else if (b.kind === 'album') albums.push({ chat, id });
         const count = forwarded(b.context);
         if (count) messages.push({ chat, id, count });
@@ -2083,7 +2083,7 @@ export class WhatsApp {
       // Groups say so themselves, see #groupNames.
       const chats = [...newest].filter(([id, { seconds }]) => !isJidGroup(id) && this.#store.setExpiry(id, seconds)).map(([id, { seconds }]) => ({ id, disappearing: seconds }));
       if (chats.length) this.#store.push({ event: 'chats', chats });
-      this.#store.setDone('context6');
+      this.#store.setDone('context7');
     });
   }
 
@@ -2954,8 +2954,72 @@ export class WhatsApp {
     return m;
   }
 
-  async forward({ chat, id, to }: P<'forward'>): R<'forward'> {
-    if (!await this.#live().sendMessage(to, { forward: this.#known(chat, id) }, this.#lasting(to))) throw new Error('not sent');
+  async forward(params: P<'forward'>): R<'forward'> {
+    const sock = this.#live();
+    const { chat, to } = params;
+    const ids = 'ids' in params ? params.ids : [params.id];
+    const members = ids.map(id => this.#known(chat, id));
+    const parent = album(members[0]?.message);
+    let grouped = !!parent && ids.length > 1 && new Set(ids).size === ids.length;
+    // Prefer the sender's album positions over arrival order or message IDs.
+    // Older clients omit them. In that case keep the whole transcript order.
+    const positions = members.map(m => albumIndex(m.message));
+    if (grouped && positions.every(i => i !== undefined) && new Set(positions).size === members.length) {
+      members.sort((a, b) => albumIndex(a.message)! - albumIndex(b.message)!);
+    }
+    let images = 0, videos = 0;
+    for (const member of members) {
+      const content = normalizeMessageContent(member.message);
+      if (viewOnce(member.message) || viewOnce(content)) throw new Error('cannot forward view once');
+      const image = content?.imageMessage, video = content?.videoMessage;
+      if (album(member.message) !== parent || (!image && (!video || video.gifPlayback))) grouped = false;
+      // Keep the uploaded media and caption. Drop the source association and
+      // message secret even for a lone tile forwarded from the viewer.
+      if (image) {
+        member.message = { imageMessage: image };
+        images++;
+      } else if (video) {
+        member.message = { videoMessage: video };
+        videos++;
+      }
+    }
+    // The archived page may be incomplete even when every known tile was
+    // selected. Respect the original parent's counts when it is available.
+    if (grouped && parent) {
+      const original = normalizeMessageContent(this.#raw(chat, parent)?.message)?.albumMessage;
+      if (!original || (original.expectedImageCount ?? 0) !== images || (original.expectedVideoCount ?? 0) !== videos) grouped = false;
+    }
+
+    const lasting = this.#lasting(to);
+    let key: WAMessageKey | undefined;
+    if (grouped) {
+      const sent = await sock.sendMessage(to, { album: { expectedImageCount: images, expectedVideoCount: videos } }, lasting);
+      if (!sent?.key.id) throw new Error('album not sent');
+      key = sent.key;
+    }
+    for (const [messageIndex, forward] of members.entries()) {
+      if (this.#live() !== sock) throw new Error('offline');
+      if (!key) {
+        if (!await sock.sendMessage(to, { forward }, lasting)) throw new Error('not sent');
+        continue;
+      }
+      // sendMessage's association helper drops messageIndex. Attach it to
+      // the generated protobuf before encryption and echo the same envelope.
+      const child = await generateWAMessage(to, { forward }, {
+        ...lasting, userJid: sock.user!.id, upload: sock.waUploadToServer,
+      });
+      if (!child.message || !child.key.id) throw new Error('not sent');
+      child.message.messageContextInfo = {
+        ...child.message.messageContextInfo,
+        messageAssociation: {
+          associationType: proto.MessageAssociation.AssociationType.MEDIA_ALBUM,
+          parentMessageKey: key, messageIndex,
+        },
+      };
+      if (this.#live() !== sock) throw new Error('offline');
+      await sock.relayMessage(to, child.message, { messageId: child.key.id });
+      await sock.upsertMessage(child, 'append');
+    }
     return null;
   }
 

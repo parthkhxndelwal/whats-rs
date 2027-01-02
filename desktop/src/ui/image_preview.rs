@@ -314,6 +314,16 @@ fn viewer_title(chat_title: String, sender: Option<&str>, group: bool) -> String
 }
 
 /// Title, the actions that reach the message, and the zoom controls.
+pub(crate) fn viewer_forward(chat: &str, preview: &PreviewState) -> [Action; 2] {
+    [
+        Action::CloseImagePreview,
+        Action::ShowDialog(Dialog::Forward {
+            chat: chat.to_owned(),
+            messages: vec![preview.message().to_owned()],
+        }),
+    ]
+}
+
 fn header(
     app: &mut App,
     ui: &mut egui::Ui,
@@ -549,11 +559,7 @@ fn header(
                     )
                     .clicked()
                 {
-                    actions.push(Action::CloseImagePreview);
-                    actions.push(Action::ShowDialog(Dialog::Forward {
-                        chat: chat.to_owned(),
-                        messages: vec![message.clone()],
-                    }));
+                    actions.extend(viewer_forward(chat, preview));
                 }
                 match saved {
                     // Already on the computer: hand it to the save dialog, the

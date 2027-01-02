@@ -2152,6 +2152,14 @@ struct Worker {
 /// A queued forward: where it goes, the protobuf, and its disappearing timer.
 type ForwardJob = (ChatId, Jid, wa::Message, Option<u32>);
 
+struct PreparedForward {
+    source_album: Option<String>,
+    position: Option<i32>,
+    row: Message,
+    message: wa::Message,
+    expiration: Option<u32>,
+}
+
 /// Pure queue behind a serial forward. `T` is one job's payload.
 struct ForwardQueue<T> {
     remaining: VecDeque<(String, T)>,
@@ -2258,6 +2266,7 @@ enum AnswerOwner {
 }
 
 struct ParsedChat {
+    albums: Vec<(String, String)>,
     diagnostics: HistoryDiagnostics,
     id: String,
     name: Option<String>,
@@ -6384,6 +6393,12 @@ impl Worker {
             self.file_motion_clip(&chat, &parent, &sender, &clip);
             return;
         }
+        if let Some(header) = base.album_message.as_option() {
+            let _ = self.archive.set_meta(
+                &format!("album_counts:{chat}:{}", info.id), &album_counts(header),
+            );
+            return;
+        }
         let Some(mut content) = classify(message) else {
             return;
         };
@@ -6418,7 +6433,7 @@ impl Worker {
             read_at: None,
             quoted,
             reactions: Vec::new(),
-            history_order: None,
+            history_order: album_index(base).map(i64::from),
             edited: false,
             mentions,
             forwarded: forwarded_of(base),
@@ -7652,6 +7667,9 @@ impl Worker {
             }
             if ChatKind::from_id(&id) == ChatKind::Group {
                 self.request_group_info(&id, false);
+            }
+            for (parent, counts) in chat.albums {
+                let _ = self.archive.set_meta(&format!("album_counts:{id}:{parent}"), &counts);
             }
             let count = chat.messages.len();
             let mut added = 0;
@@ -10677,6 +10695,9 @@ impl Worker {
                     .set_status(&chat, &id, status, crate::util::now());
                 self.emit_message(&chat, &id);
                 self.emit_chat(&chat);
+                if error.is_some() {
+                    self.fail_album_children(&id);
+                }
                 self.advance_serial_forward(&id);
                 if let Some(error) = error {
                     self.emit(Event::Error(
@@ -11686,13 +11707,27 @@ impl Worker {
             }));
             return;
         }
+        let album = match self.archive.forward_album(&from_chat, &messages) {
+            Ok(album) => album,
+            Err(error) => {
+                self.emit(Event::Error(error.to_string()));
+                return;
+            }
+        };
+        let ids = album.as_deref().unwrap_or(&messages);
         for to_chat in to_chats {
-            self.forward_messages(from_chat.clone(), messages.clone(), to_chat);
+            self.forward_messages(&from_chat, ids, album.is_some(), to_chat);
         }
     }
 
     /// Prepares archived copies and queues each destination behind active sends.
-    fn forward_messages(&mut self, from_chat: ChatId, messages: Vec<String>, to_chat: ChatId) {
+    fn forward_messages(
+        &mut self,
+        from_chat: &ChatId,
+        messages: &[String],
+        album: bool,
+        to_chat: ChatId,
+    ) {
         let Some(client) = self.connected_client() else {
             self.emit(Event::Error(
                 crate::i18n::gettext(self.locale, "Not connected to WhatsApp").into_owned(),
@@ -11705,15 +11740,7 @@ impl Worker {
             ));
             return;
         };
-        let jobs: Vec<_> = messages
-            .iter()
-            .filter_map(|message| {
-                self.forward_job(&from_chat, message, &to_chat)
-                    .map(|(id, message, expiration)| {
-                        (id, (to_chat.clone(), jid.clone(), message, expiration))
-                    })
-            })
-            .collect();
+        let jobs = self.prepare_forwards(from_chat, messages, album, &to_chat, &jid);
         if jobs.is_empty() {
             return;
         }
@@ -11740,6 +11767,55 @@ impl Worker {
             expiration,
             None,
         ));
+    }
+
+    fn prepare_forwards(
+        &mut self,
+        from_chat: &ChatId,
+        messages: &[String],
+        album: bool,
+        to_chat: &ChatId,
+        jid: &Jid,
+    ) -> Vec<(String, ForwardJob)> {
+        let mut prepared: Vec<_> = messages
+            .iter()
+            .filter_map(|id| self.forward_job(from_chat, id, to_chat))
+            .collect();
+        let mut jobs = Vec::with_capacity(prepared.len() + usize::from(album));
+        if album {
+            // Never announce a parent for a batch we cannot prepare in full.
+            if prepared.len() != messages.len() {
+                return jobs;
+            }
+            let Some(client) = self.client.as_ref() else {
+                return jobs;
+            };
+            let parent = client.generate_message_id().into_string();
+            let expiration = self.ephemeral_expiration(to_chat);
+            let original = prepared.first().and_then(|item| item.source_album.as_deref());
+            let expected = original.and_then(|id| {
+                self.archive.meta(&format!("album_counts:{from_chat}:{id}")).ok().flatten()
+            });
+            if let Some(expected) = expected
+                && prepared.iter().all(|item| item.source_album.as_deref() == original)
+                && let Some(header) = group_forwards(&mut prepared, to_chat, &parent, expiration, &expected)
+            {
+                let _ = self.archive.set_meta(&format!("album_counts:{to_chat}:{parent}"), &expected);
+                jobs.push((parent, (to_chat.clone(), jid.clone(), header, expiration)));
+            }
+        }
+        for PreparedForward {
+            row,
+            message,
+            expiration,
+            ..
+        } in prepared
+        {
+            let id = row.id.clone();
+            self.store_message(row, Some(message.encode_to_vec()), None);
+            jobs.push((id, (to_chat.clone(), jid.clone(), message, expiration)));
+        }
+        jobs
     }
 
     /// Starts the next queued forward once `id` reports its first tick, or its
@@ -11822,6 +11898,25 @@ impl Worker {
         }
     }
 
+    /// A rejected parent must not leave orphaned children on the wire.
+    fn fail_album_children(&mut self, parent: &str) {
+        while let Some(queue) = &mut self.forward_queue
+            && queue.current.as_deref() == Some(parent)
+            && queue
+                .remaining
+                .front()
+                .is_some_and(|(_, job)| album_parent_id(&job.2) == Some(parent))
+        {
+            let (id, (chat, ..)) = queue.remaining.pop_front().unwrap();
+            self.awaiting_ack.remove(&id);
+            let _ = self
+                .archive
+                .set_status(&chat, &id, Delivery::Failed, crate::util::now());
+            self.emit_message(&chat, &id);
+            self.emit_chat(&chat);
+        }
+    }
+
     /// Drops a batch whose session ended. Its queued messages are already in
     /// the archive as pending, and nothing resends pending messages, so they
     /// are marked failed rather than left waiting forever. The running send
@@ -11876,7 +11971,7 @@ impl Worker {
         from_chat: &ChatId,
         message_id: &str,
         to_chat: &ChatId,
-    ) -> Option<(String, wa::Message, Option<u32>)> {
+    ) -> Option<PreparedForward> {
         let Ok(Some(source)) = self.archive.message(from_chat, message_id) else {
             self.emit(Event::Error(
                 crate::i18n::gettext(self.locale, "This message is not stored on this computer")
@@ -11939,14 +12034,19 @@ impl Worker {
             source,
             to_chat.clone(),
             self.me(),
-            id.clone(),
+            id,
             crate::util::now(),
             mentions,
             thumbnail,
         );
         row.forwarded = !own;
-        self.store_message(row, Some(message.encode_to_vec()), None);
-        Some((id, message, expiration))
+        Some(PreparedForward {
+            source_album: album_parent_id(original.base_message()).map(str::to_owned),
+            position: album_index(original.base_message()),
+            row,
+            message,
+            expiration,
+        })
     }
 
     fn mark_read(&mut self, chat: ChatId, receipts: bool) {
@@ -14775,6 +14875,61 @@ impl Worker {
 
 // --- free helpers ----------------------------------------------------------
 
+/// Build the hidden parent and bind both the wire payload and the local
+/// copy of each child to its destination key. No media is uploaded again.
+fn group_forwards(
+    prepared: &mut [PreparedForward],
+    chat: &str,
+    parent: &str,
+    expiration: Option<u32>,
+    expected: &str,
+) -> Option<wa::Message> {
+    let mut album = wa::message::AlbumMessage::default();
+    let images = prepared
+        .iter()
+        .filter(|item| item.message.image_message.is_set())
+        .count();
+    let videos = prepared
+        .iter()
+        .filter(|item| item.message.video_message.as_option().is_some_and(|video| !video.gif_playback.unwrap_or(false)))
+        .count();
+    if prepared.len() < 2 || images + videos != prepared.len() || expected != format!("{images}:{videos}") {
+        return None;
+    }
+    album.expected_image_count = Some(images as u32);
+    album.expected_video_count = Some(videos as u32);
+    let mut header = wa::Message::default();
+    header.album_message = MessageField::some(album);
+    apply_ephemeral_expiration(&mut header, expiration);
+    let mut key = wa::MessageKey::default();
+    key.remote_jid = Some(chat.into());
+    key.from_me = Some(true);
+    key.id = Some(parent.into());
+    let positions: std::collections::HashSet<_> = prepared.iter().filter_map(|item| item.position).collect();
+    if positions.len() == prepared.len() {
+        prepared.sort_by_key(|item| item.position);
+    }
+    let timestamp = crate::util::now();
+    for (index, item) in prepared.iter_mut().enumerate() {
+        item.row.timestamp = timestamp;
+        item.row.history_order = Some(index as i64);
+        // Keep media directly accessible for downloads and later forwards.
+        let association = item
+            .message
+            .message_context_info
+            .get_or_insert_default()
+            .message_association
+            .get_or_insert_default();
+        association.association_type = Some(wa::message_association::AssociationType::MEDIA_ALBUM);
+        association.parent_message_key = MessageField::some(key.clone());
+        association.message_index = Some(index as i32);
+        if let Some(media) = item.row.content.media_mut() {
+            media.album = Some(parent.into());
+        }
+    }
+    Some(header)
+}
+
 /// Prepares `original` for another chat. Audio and Lottie stickers keep their
 /// body, with its reply and forwarding state, inside a wrapper whatsapp-rust
 /// does not look into, so the body is prepared in there: otherwise the message
@@ -14987,6 +15142,10 @@ fn forwarded_row(
     source.sender_name = None;
     source.from_me = true;
     source.timestamp = timestamp;
+    source.history_order = None;
+    if let Some(media) = source.content.media_mut() {
+        media.album = None;
+    }
     source.status = Delivery::Pending;
     source.delivered_at = None;
     source.read_at = None;
@@ -16272,10 +16431,19 @@ fn motion_clip(base: &wa::Message) -> Option<(String, Vec<u8>)> {
     Some((parent, clip.encode_to_vec()))
 }
 
-/// Builds synthetic album attachments with explicit protocol parent ids.
-fn album_media(base: &wa::Message, mut media: Media) -> Media {
-    media.album = base
-        .message_context_info
+fn album_counts(header: &wa::message::AlbumMessage) -> String {
+    format!("{}:{}", header.expected_image_count.unwrap_or_default(), header.expected_video_count.unwrap_or_default())
+}
+
+fn album_index(base: &wa::Message) -> Option<i32> {
+    album_parent_id(base)?;
+    base.message_context_info.as_option()?.message_association.as_option()?
+        .message_index.filter(|index| *index >= 0)
+}
+
+/// Only explicit media-album associations identify siblings.
+fn album_parent_id(base: &wa::Message) -> Option<&str> {
+    base.message_context_info
         .as_option()
         .and_then(|context| context.message_association.as_option())
         .filter(|association| {
@@ -16283,7 +16451,11 @@ fn album_media(base: &wa::Message, mut media: Media) -> Media {
                 == Some(wa::message_association::AssociationType::MEDIA_ALBUM)
         })
         .and_then(|association| association.parent_message_key.as_option())
-        .and_then(|key| key.id.clone());
+        .and_then(|key| key.id.as_deref())
+}
+
+fn album_media(base: &wa::Message, mut media: Media) -> Media {
+    media.album = album_parent_id(base).map(str::to_owned);
     media
 }
 
@@ -17215,6 +17387,7 @@ fn parse_conversation(conversation: wa::Conversation) -> ParsedChat {
         entries: conversation.messages.len(),
         ..Default::default()
     };
+    let mut albums = Vec::new();
     let mut messages = Vec::new();
     let mut revoked = Vec::new();
     let mut poll_updates = Vec::new();
@@ -17279,6 +17452,10 @@ fn parse_conversation(conversation: wa::Conversation) -> ParsedChat {
         let timestamp = info.message_timestamp.unwrap_or(0) as i64;
         newest = newest.max(timestamp);
         let base = original.base_message();
+        if let Some(header) = base.album_message.as_option() {
+            albums.push((id, album_counts(header)));
+            continue;
+        }
         if let Some(protocol) = base.protocol_message.as_option()
             && protocol.r#type == Some(wa::message::protocol_message::Type::MESSAGE_EDIT)
         {
@@ -17536,9 +17713,9 @@ fn parse_conversation(conversation: wa::Conversation) -> ParsedChat {
             from_me,
             push_name: non_empty(&info.push_name),
             timestamp,
-            history_order: entry
+            history_order: album_index(base).map(i64::from).or_else(|| entry
                 .msg_order_id
-                .and_then(|order| i64::try_from(order).ok()),
+                .and_then(|order| i64::try_from(order).ok())),
             edited,
             content,
             status,
@@ -17599,6 +17776,7 @@ fn parse_conversation(conversation: wa::Conversation) -> ParsedChat {
             _ => None,
         });
     ParsedChat {
+        albums,
         diagnostics,
         id: conversation.id.clone(),
         name: non_empty(&conversation.display_name).or_else(|| non_empty(&conversation.name)),
@@ -23050,6 +23228,136 @@ mod tests {
                 );
                 assert_eq!(forwarded_of(message.base_message()), forwarded);
             }
+        }
+    }
+
+    #[tokio::test]
+    async fn legacy_forward_groups_only_whole_albums_and_archives_the_new_parent() {
+        use super::receipt_tests::{PEER, own_message, worker};
+        let (mut worker, _events, _inbox, _wa) = worker();
+        let dir = tempfile::tempdir().unwrap();
+        worker.client = Some(offline_client(&dir).await);
+        let source = PEER.to_owned();
+        let to = "15550005555@s.whatsapp.net".to_owned();
+        let jid = Worker::jid_of(&to).unwrap();
+        worker
+            .archive
+            .upsert_chat(&Chat::new(to.clone(), "Destination".into()))
+            .unwrap();
+        worker.archive.set_ephemeral(&to, 86400, 10).unwrap();
+        for (i, id) in ["one", "two", "three"].into_iter().enumerate() {
+            let mut original = album_member("old");
+            original.message_context_info.get_or_insert_default().message_association
+                .get_or_insert_default().message_index = Some(i as i32);
+            if i == 1 {
+                let mut video = wa::message::VideoMessage::default();
+                video.caption = Some(id.into());
+                video.direct_path = Some("/video".into());
+                original.video_message = MessageField::some(video);
+            } else {
+                let mut image = wa::message::ImageMessage::default();
+                image.caption = Some(id.into());
+                image.direct_path = Some("/image".into());
+                original.image_message = MessageField::some(image);
+            }
+            let mut row = own_message(id, 100 + i as i64);
+            row.content = classify(&original).unwrap();
+            worker
+                .archive
+                .insert_message(&row, Some(&original.encode_to_vec()))
+                .unwrap();
+        }
+        let partial = ["two".into(), "three".into()];
+        assert!(
+            worker
+                .archive
+                .forward_album(&source, &partial)
+                .unwrap()
+                .is_none()
+        );
+        let singles = worker.prepare_forwards(&source, &partial, false, &to, &jid);
+        assert_eq!(singles.len(), 2);
+        for (id, (_, _, message, _)) in singles {
+            assert!(album_parent_id(&message).is_none());
+            assert!(
+                worker
+                    .archive
+                    .message(&to, &id)
+                    .unwrap()
+                    .unwrap()
+                    .content
+                    .media()
+                    .unwrap()
+                    .album
+                    .is_none()
+            );
+        }
+        let ids = worker
+            .archive
+            .forward_album(&source, &["three".into(), "one".into(), "two".into()])
+            .unwrap()
+            .unwrap();
+        assert_eq!(ids, ["one", "two", "three"]);
+        worker.archive.set_meta(&format!("album_counts:{source}:old"), "3:1").unwrap();
+        let incomplete = worker.prepare_forwards(&source, &ids, true, &to, &jid);
+        assert_eq!(incomplete.len(), 3);
+        assert!(incomplete.iter().all(|(_, job)| album_parent_id(&job.2).is_none()));
+        worker.archive.set_meta(&format!("album_counts:{source}:old"), "2:1").unwrap();
+        let mut reverse = ids.clone();
+        reverse.reverse();
+        let jobs = worker.prepare_forwards(&source, &reverse, true, &to, &jid);
+        assert_eq!(jobs.len(), 4);
+        let (parent, (_, _, header, timer)) = &jobs[0];
+        assert_ne!(parent, "old");
+        let counts = header.album_message.as_option().unwrap();
+        assert_eq!(
+            (counts.expected_image_count, counts.expected_video_count),
+            (Some(2), Some(1))
+        );
+        assert_eq!(*timer, Some(86400));
+        let mut children = Vec::new();
+        for ((id, (_, _, message, timer)), original) in jobs.iter().skip(1).zip(&ids) {
+            assert_eq!(*timer, Some(86400));
+            assert_eq!(album_parent_id(message), Some(parent.as_str()));
+            assert_eq!(album_index(message), Some(ids.iter().position(|id| id == original).unwrap() as i32));
+            assert_eq!(
+                classify(message).unwrap().media().unwrap().album.as_ref(),
+                Some(parent)
+            );
+            let row = worker.archive.message(&to, id).unwrap().unwrap();
+            assert_eq!(row.content.media().unwrap().album.as_ref(), Some(parent));
+            let base = message.base_message();
+            let (caption, path) = if let Some(image) = base.image_message.as_option() {
+                (&image.caption, &image.direct_path)
+            } else {
+                let video = base.video_message.as_option().unwrap();
+                (&video.caption, &video.direct_path)
+            };
+            assert_eq!(caption.as_ref(), Some(original));
+            assert_eq!(
+                path.as_deref(),
+                Some(if original == "two" {
+                    "/video"
+                } else {
+                    "/image"
+                })
+            );
+            children.push(id.clone());
+        }
+        assert_eq!(
+            worker.archive.forward_album(&to, &children).unwrap(),
+            Some(children.clone())
+        );
+        let mut queue = ForwardQueue::new();
+        let (parent, _) = queue.push(jobs).unwrap();
+        worker.forward_queue = Some(queue);
+        worker.fail_album_children(&parent);
+        assert!(worker.next_writable_forward(&parent).is_none());
+        for id in children {
+            assert_eq!(
+                worker.archive.message(&to, &id).unwrap().unwrap().status,
+                Delivery::Failed
+            );
         }
     }
 
@@ -32174,6 +32482,7 @@ mod chat_removal_tests {
     pub(super) fn history(chat: &str, timestamps: &[i64]) -> ParsedHistory {
         ParsedHistory {
             chats: vec![ParsedChat {
+                albums: Vec::new(),
                 diagnostics: HistoryDiagnostics::default(),
                 id: chat.to_owned(),
                 name: Some("Somebody".into()),

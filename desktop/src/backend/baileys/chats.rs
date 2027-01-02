@@ -811,7 +811,7 @@ pub(super) fn persist_blocklist(
     )))
 }
 
-fn blocklist(archive: &Archive) -> crate::archive::Result<Blocklist> {
+pub(super) fn blocklist(archive: &Archive) -> crate::archive::Result<Blocklist> {
     Ok(Blocklist {
         ids: archive
             .meta(BLOCKLIST_KEY)?

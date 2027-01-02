@@ -107,6 +107,7 @@ export interface Message {
   forwarded?: number;
   /** The `album` message this photo or video belongs to. */
   album?: string;
+  albumIndex?: number;
   /** A tiny JPEG, base64, shown until the file is here, or the picture of `link`. */
   thumb?: string;
   link?: Link;
@@ -250,7 +251,7 @@ export type DurableEvent =
   /** Counts for messages the app stored before it knew about them. */
   | { event: 'forwarded'; messages: { chat: string; id: string; count: number }[]; viewOnce: { chat: string; id: string }[];
       /** Members name their album; an entry without one is an album itself. */
-      albums: { chat: string; id: string; album?: string }[];
+      albums: { chat: string; id: string; album?: string; albumIndex?: number }[];
       previews: { chat: string; id: string; thumb?: string; link?: Link }[];
       /** Mentions recovered for messages stored before the app understood them. */
       mentions: { chat: string; id: string; mentions: Mention[] }[];
@@ -426,7 +427,8 @@ export interface Methods {
   pollResults: { params: { chat: string; id: string }; result: PollResults };
   sendLocation: { params: { chat: string; id: string; clientId?: string; latitude: number; longitude: number; name?: string; address?: string; fresh?: boolean }; result: { ts: number } };
   react: { params: { chat: string; id: string; emoji: string }; result: null };
-  forward: { params: { chat: string; id: string; to: string }; result: null };
+  /** One id for a single forward, or the complete protocol album in chat order. */
+  forward: { params: { chat: string; to: string } & ({ id: string } | { ids: string[] }); result: null };
   star: { params: { chat: string; id: string; starred: boolean }; result: null };
   /** Pins last 30 days, WhatsApp's longest choice. */
   pin: { params: { chat: string; id: string; pinned: boolean; duration?: PinDuration }; result: null };

@@ -5,6 +5,7 @@ title:
 ## App
 
 ### Improvements
+- **Album forwarding:** Forward a complete photo or video album as a group in each destination chat. Forwarding from the viewer sends only the open item.
 - **Windows graphics renderer:** Windows now draws with Vulkan or DirectX 12 by default and falls back to OpenGL if that renderer cannot open its window, saving the working choice for later launches, so graphics drivers whose OpenGL drew a blank window can show the app. Run with --renderer glow or --renderer wgpu to choose.
 - **Lower bridge memory use:** The bridge creates WhatsApp message definitions only when first used and keeps its bundle ASCII so Node.js stores strings in one byte per character.
 
