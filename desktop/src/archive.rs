@@ -9138,8 +9138,8 @@ mod media_path_tests {
             ),
             // A bare domain is only listed with a preview: the query keeps
             // to rows with a scheme or a preview.
-            (chat, "bare", 16, Content::text("see engine.rocks")),
-            (chat, "link", 17, Content::text("see https://engine.rocks")),
+            (chat, "bare", 16, Content::text("see example.com")),
+            (chat, "link", 17, Content::text("see https://example.com")),
             (
                 chat,
                 "clip",
@@ -9169,7 +9169,7 @@ mod media_path_tests {
                 Content::Text {
                     text: "look".into(),
                     preview: Some(crate::model::LinkPreview {
-                        url: "https://spotifast.rocks/".into(),
+                        url: "https://example.org/".into(),
                         title: None,
                         description: None,
                     }),
@@ -9206,7 +9206,7 @@ mod media_path_tests {
         let chat = "1@s.whatsapp.net";
         archive.ensure_chat(chat, "Ada").expect("chat");
         let rows = [
-            ("link", 1, "see https://engine.rocks"),
+            ("link", 1, "see https://example.com"),
             ("scheme", 2, "type http:// first"),
             ("prefix", 3, "a www. and nothing"),
             ("bare", 4, "http://x"),

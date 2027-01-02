@@ -6152,7 +6152,7 @@ mod tests {
             row(
                 "bare",
                 17,
-                Content::text("read engine.rocks and https://a.b/c"),
+                Content::text("read example.com and https://a.b/c"),
             ),
             row("clip", 18, video(Some(5))),
             row(
@@ -6160,10 +6160,10 @@ mod tests {
                 19,
                 Content::Text {
                     // Typed without the scheme, previewed with it: one link.
-                    text: "see spotifast.rocks".into(),
+                    text: "see example.org".into(),
                     preview: Some(LinkPreview {
-                        url: "https://spotifast.rocks/".into(),
-                        title: Some("Spotifast".into()),
+                        url: "https://example.org/".into(),
+                        title: Some("Example".into()),
                         description: None,
                     }),
                 },
@@ -6193,8 +6193,8 @@ mod tests {
                 ))
                 .collect::<Vec<_>>(),
             [
-                ("preview", "https://spotifast.rocks/", Some("Spotifast")),
-                ("bare", "https://engine.rocks/", None),
+                ("preview", "https://example.org/", Some("Example")),
+                ("bare", "https://example.com/", None),
                 ("bare", "https://a.b/c", None),
             ]
         );
