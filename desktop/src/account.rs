@@ -99,6 +99,9 @@ pub struct Account {
     pub(crate) avatar_requests: HashSet<String>,
     pub(crate) avatars_full: HashMap<String, Option<PathBuf>>,
     pub(crate) avatar_full_requests: HashSet<String>,
+    /// Requests in flight over a reconnect whose late answer must not cache
+    /// "no picture" as the fresh connection's result.
+    pub(crate) avatar_stale_requests: HashSet<(String, bool)>,
     /// Chats whose thumbnails wait their turn for a background fetch.
     pub(crate) avatar_prefetch: VecDeque<String>,
     pub(crate) avatar_prefetch_queued: HashSet<String>,
@@ -311,6 +314,7 @@ impl Account {
             avatar_requests: HashSet::new(),
             avatars_full: HashMap::new(),
             avatar_full_requests: HashSet::new(),
+            avatar_stale_requests: HashSet::new(),
             avatar_prefetch: VecDeque::new(),
             avatar_prefetch_queued: HashSet::new(),
             avatar_revalidations: HashMap::new(),
@@ -492,7 +496,7 @@ impl Account {
 
     /// Queues a chat's thumbnail for the paced background fetch.
     pub fn queue_avatar_prefetch(&mut self, id: &str) {
-        if id.is_empty()
+        if !Self::supports_avatar_id(id)
             || self.avatars.contains_key(id)
             || self.avatar_requests.contains(id)
             || !self.avatar_prefetch_queued.insert(id.to_owned())
@@ -500,6 +504,23 @@ impl Account {
             return;
         }
         self.avatar_prefetch.push_back(id.to_owned());
+    }
+
+    /// Whether a chat id is one the photo lookup accepts. Channels and
+    /// broadcast lists use other picture paths and are left to their rows.
+    pub(crate) fn supports_avatar_id(id: &str) -> bool {
+        let Some((user, server)) = id.split_once('@') else {
+            return false;
+        };
+        (1..=64).contains(&user.len())
+            && user
+                .as_bytes()
+                .first()
+                .is_some_and(u8::is_ascii_alphanumeric)
+            && user.bytes().all(|byte| {
+                byte.is_ascii_alphanumeric() || matches!(byte, b'.' | b'_' | b':' | b'+' | b'-')
+            })
+            && matches!(server, "s.whatsapp.net" | "lid" | "g.us")
     }
 
     /// Starts queued thumbnail requests up to `max_in_flight`. Called each

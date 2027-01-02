@@ -314,8 +314,112 @@ test('rate-limited lookups pause and retry until the picture arrives', async () 
   const result = await wa.profilePhoto({ chat: PEER });
   assert.ok(result.path, 'the retry succeeds');
   assert.equal(sock.calls.length, 3);
-  assert.ok(Date.now() - started >= 800, 'the read was paused before retrying');
+  const elapsed = Date.now() - started;
+  assert.ok(elapsed >= 800 && elapsed < 6_000, `elapsed ${elapsed}ms`);
   assert.equal(fetchCalls.length, 1);
+});
+
+test('lookups are spaced apart and at most two run at once', async () => {
+  stubFetch(() => imageResponse());
+  const times: number[] = [];
+  sock.handler = () => {
+    times.push(performance.now());
+    return PHOTO_URL;
+  };
+  await Promise.all([PEER, PEER2, GROUP].map(chat => wa.profilePhoto({ chat })));
+  assert.equal(times.length, 3);
+  for (let i = 1; i < times.length; i++) {
+    const gap = times[i]! - times[i - 1]!;
+    assert.ok(gap >= 75, `lookups ${i - 1} and ${i} were only ${gap.toFixed(1)}ms apart`);
+  }
+
+  let active = 0, peak = 0, started = 0;
+  const finish: (() => void)[] = [];
+  sock.handler = () => new Promise<string>(resolve => {
+    active++;
+    started++;
+    peak = Math.max(peak, active);
+    finish.push(() => {
+      active--;
+      resolve(PHOTO_URL);
+    });
+  });
+  const chats = ['919800003001@s.whatsapp.net', '919800003002@s.whatsapp.net', '919800003003@s.whatsapp.net'];
+  const jobs = chats.map(chat => wa.profilePhoto({ chat }));
+  await until(() => started === 2);
+  await new Promise(resolve => setTimeout(resolve, 250));
+  assert.equal(started, 2, 'the third lookup waits for a concurrency slot');
+  finish.shift()!();
+  await until(() => started === 3);
+  assert.equal(peak, 2);
+  while (finish.length) finish.shift()!();
+  const results = await Promise.all(jobs);
+  assert.ok(results.every(result => result.path));
+});
+
+test('lookup retries stop after three failures and release the slot', async () => {
+  stubFetch(() => imageResponse());
+  let calls = 0;
+  sock.handler = chat => {
+    if (chat === PEER) {
+      calls++;
+      throw new Error('temporary failure');
+    }
+    return PHOTO_URL;
+  };
+  await assert.rejects(wa.profilePhoto({ chat: PEER }), /profile photo unavailable/);
+  assert.equal(calls, 3);
+  const other = await wa.profilePhoto({ chat: PEER2 });
+  assert.ok(other.path, 'the slot is released after giving up');
+});
+
+test('a lookup on a lost socket is not retried without a stale picture', async () => {
+  sock.handler = () => {
+    sock.status = 'closed';
+    throw new Error('connection closed');
+  };
+  await assert.rejects(wa.profilePhoto({ chat: PEER }), /profile photo unavailable/);
+  assert.equal(sock.calls.length, 1, 'no retry is sent to the dead socket');
+});
+
+test('a rate limit on one chat pauses other chats too', async () => {
+  stubFetch(() => imageResponse());
+  const firstCalls: number[] = [];
+  const secondCalls: number[] = [];
+  const started = performance.now();
+  sock.handler = chat => {
+    if (chat === PEER) {
+      firstCalls.push(performance.now() - started);
+      if (firstCalls.length === 1) throw Object.assign(new Error('rate-overlimit'), { statusCode: 429 });
+    } else {
+      secondCalls.push(performance.now() - started);
+    }
+    return PHOTO_URL;
+  };
+  const [first, second] = await Promise.all([
+    wa.profilePhoto({ chat: PEER }),
+    wa.profilePhoto({ chat: PEER2 }),
+  ]);
+  assert.ok(first.path && second.path);
+  assert.equal(firstCalls.length, 2);
+  assert.equal(secondCalls.length, 1);
+  assert.ok(secondCalls[0]! >= 800, `other chat asked after ${secondCalls[0]!.toFixed(1)}ms`);
+});
+
+test('fullPhoto honours the shared pause and retries a temporary failure', async () => {
+  stubFetch(() => imageResponse());
+  let imageCalls = 0;
+  sock.handler = (_chat, type) => {
+    if (type !== 'image') return PHOTO_URL;
+    imageCalls++;
+    if (imageCalls === 1) throw new Error('temporary failure');
+    return PHOTO_URL;
+  };
+  const started = performance.now();
+  const result = await wa.fullPhoto({ chat: PEER });
+  assert.ok(result.path);
+  assert.equal(imageCalls, 2);
+  assert.ok(performance.now() - started >= 180, 'the full lookup backed off before retrying');
 });
 
 test('a hanging download is aborted at the time limit and leaves no file', async () => {

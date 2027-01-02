@@ -1665,6 +1665,71 @@ mod idle_tests {
     }
 
     #[test]
+    fn the_syncing_banner_yields_to_the_drawn_title_bar() {
+        fn render(app: &mut App, ctx: &egui::Context, title_bar: bool) -> (String, std::time::Duration) {
+            ctx.data_mut(|data| {
+                data.insert_temp(crate::theme::window_bar_preview_id(), title_bar);
+            });
+            let mut delay = std::time::Duration::ZERO;
+            let mut text = String::new();
+            for index in 0..4 {
+                let mut output = ctx.run_ui(
+                    egui::RawInput {
+                        time: Some(index as f64),
+                        screen_rect: Some(egui::Rect::from_min_size(
+                            egui::Pos2::ZERO,
+                            egui::vec2(1180.0, 780.0),
+                        )),
+                        ..Default::default()
+                    },
+                    |ui| banner(app, ui),
+                );
+                delay = output.viewport_output[&egui::ViewportId::ROOT].repaint_delay;
+                fn collect(shape: &egui::Shape, out: &mut String) {
+                    match shape {
+                        egui::Shape::Text(text) => out.push_str(text.galley.text()),
+                        egui::Shape::Vec(shapes) => {
+                            for shape in shapes {
+                                collect(shape, out);
+                            }
+                        }
+                        _ => {}
+                    }
+                }
+                text.clear();
+                for clipped in &output.shapes {
+                    collect(&clipped.shape, &mut text);
+                }
+                output.textures_delta.clear();
+            }
+            (text, delay)
+        }
+        let root = tempfile::tempdir().unwrap();
+        let mut app = App::headless(
+            crate::paths::AppDirs::under(root.path()),
+            crate::settings::Settings::default(),
+        )
+        .0;
+        app.link = LinkStatus::Connected;
+        app.syncing = true;
+        app.open_chat = None;
+        let ctx = egui::Context::default();
+        theme::install(&ctx);
+        let (hidden, _) = render(&mut app, &ctx, true);
+        assert!(
+            !hidden.contains("Syncing…"),
+            "drawn title bar owns the syncing status, banner was {hidden:?}"
+        );
+        let (shown, delay) = render(&mut app, &ctx, false);
+        assert!(shown.contains("Syncing…"), "banner text was {shown:?}");
+        assert!(
+            delay <= std::time::Duration::from_millis(100),
+            "banner spinner should animate, requested {delay:?}: {:?}",
+            ctx.repaint_causes()
+        );
+    }
+
+    #[test]
     fn a_waiting_error_does_not_keep_the_window_repainting() {
         let root = tempfile::tempdir().unwrap();
         let mut app = App::headless(
